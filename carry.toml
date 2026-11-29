@@ -1,0 +1,36 @@
+# carry.toml on omacom/m1n1 integration/aurora-7.3-b17 (aura history; field reference: see the kernel's carry.toml)
+# Records carry/edgeB3-7.3 @ 36b6f2bd4daf, which edge's aura pins (omacom/omarchy-pkgs#4010):
+# v1.0.0b17 plus one commit per carry, each that PR's diff from main at its head of 2026-11-29.
+# Retired since integration/aurora-7.3: aura#294 (merged upstream as 7638fd4192f1, in b17) and
+# aura#233 (closed for aura#312, merged upstream as e6b1802c3490, in b17).
+package = "aura"
+series = "7.3"
+
+[upstream]
+repo = "https://github.com/aurora-silicon/aura.git"
+ref = "main"
+intake = "5a244b5bcbaf4a2751abea18dc0dd8e71c325e46"   # v1.0.0b17
+
+[inputs]
+repo = "https://github.com/omacom/m1n1.git"
+tag_prefix = "aura-"   # PR numbers below are aurora-silicon/aura, not omacom/m1n1
+
+[[carry]]
+pr = "aurora-silicon/aura#290"   # head 20aff507
+commit = "2786048d7b6f5e3c9e240eb39e63a18a1e153f44"
+why = "kboot: default the display on the J504, J514C, J514M and J516M"
+
+[[carry]]
+pr = "aurora-silicon/aura#291"   # head 002d618b
+commit = "f3fae42a0c4588ef3eee35959a2fba6482db6b88"
+why = "kboot_audio: pass amp-tx-zd-config on only where the card's idle masks agree"
+
+[[carry]]
+pr = "aurora-silicon/aura#292"   # head b1d3ac4a
+commit = "6993dc9f62ad77212f5d64c0462b1ab9f6b6479d"
+why = "display/dptx: don't reject a DPTX connect reply over the unk field"
+
+[[carry]]
+pr = "aurora-silicon/aura#293"   # head af837e99
+commit = "36b6f2bd4daf67d666b70a5d7d65e91e86506f05"
+why = "kboot: give the J616s the J614s camera and SEP handoff"
