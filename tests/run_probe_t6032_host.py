@@ -162,6 +162,10 @@ int pmgr_adt_power_enable(const char *path);
 extern uint32_t board_id, chip_id;
 int printf(const char *fmt, ...);
 int snprintf(char *str, size_t size, const char *fmt, ...);
+void *memset64(void *dst, uint64_t value, size_t size);
+void memcpy128(void *dst, void *src, size_t size);
+void memcpy32(void *dst, void *src, size_t size);
+void memset32(void *dst, uint32_t value, size_t size);
 #endif
 """,
     "probe_host_shim.h": r"""
@@ -464,6 +468,19 @@ int main(int argc, char **argv) {
         write_ppm(argv[4]);
         return 0;
     }
+    if (!strcmp(argv[1], "payload-fail")) {
+        /* main.c's no-payload path: the probe rendered, then run_actions()
+         * re-activates the console for "No valid payload found". With the
+         * chip guard in fb_console_reactivate() the tail must not tear. */
+        fb_setup(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0));
+        fb_set_active(true);
+        probe_fb_demo_run();
+        fb_console_reactivate();
+        const char *t = "No valid payload found\nproxy line\n";
+        fb_console_write(t, strlen(t));
+        write_ppm(argv[4]);
+        return 0;
+    }
     return 2;
 }
 """
@@ -704,6 +721,41 @@ def main() -> int:
     run(exe, "console", 1920, 1080, c100, 100)
     check("console tail does not tear probe band",
           band(c30) == band(c100) == band(base))
+
+    # 11. main.c's no-payload path: the guarded reactivation must not tear
+    pf = work / "payload-fail.ppm"
+    run(exe, "payload-fail", 1920, 1080, pf)
+    check("payload-fail path does not tear probe band",
+          band(pf) == band(base))
+
+    # 12. Retina layout: the retina renders must draw the 16x32 font
+    # (glyph ink runs ~17 rows). A hardcoded 8x16 font draws 8-row glyphs,
+    # so this fails without the retina-aware probe_font_*.
+    def glyph_runs(path):
+        data = pathlib.Path(path).read_bytes()
+        magic, dims, maxv = data.split(b"\n", 2)[:3]
+        w, h = map(int, dims.split())
+        px = data[data.index(b"255\n") + 4:]
+        band_px = px[(h - h // 5) * w * 3:]
+        bright = []
+        for r in range(len(band_px) // (w * 3)):
+            row = band_px[r * w * 3:(r + 1) * w * 3]
+            bright.append(any(row[i] >= 128 for i in range(0, len(row), 60)))
+        out, n = [], 0
+        for b in bright:
+            if b:
+                n += 1
+            elif n:
+                out.append(n)
+                n = 0
+        if n:
+            out.append(n)
+        return out
+
+    ret4k = work / "retina-4k.ppm"
+    run(exe, "retina", 3840, 2160, ret4k)
+    check("retina render draws the 16x32 font (not a hardcoded 8x16)",
+          max(glyph_runs(ret)) >= 14 and max(glyph_runs(ret4k)) >= 14)
 
     print("ALL PASS" if ok else "FAILURES")
     return 0 if ok else 1

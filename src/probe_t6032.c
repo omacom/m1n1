@@ -341,7 +341,8 @@ void probe_t6032_run(void)
 {
     probe_t6032_data d;
     const void *p;
-    u32 len, i;
+    u32 len;
+    int i;
     char b32[600];
     char line[320];
     u8 record[512];

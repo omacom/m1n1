@@ -201,7 +201,9 @@ void run_actions(void)
 #ifdef J613_ESP_STAGE1
 proxy_fallback:
 #endif
-    fb_set_active(true);
+    /* The probe may have left its results on screen; let fb.c decide
+     * whether console text is allowed to draw over it. */
+    fb_console_reactivate();
 
     printf("No valid payload found\n");
 #ifdef J613_ESP_STAGE1

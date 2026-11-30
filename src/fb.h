@@ -41,6 +41,7 @@ void fb_shutdown(bool restore_logo);
 void fb_reinit(void);
 void fb_update(void);
 void fb_set_active(bool active);
+void fb_console_reactivate(void);
 
 void fb_blit(u32 x, u32 y, u32 w, u32 h, void *data, u32 stride, pix_fmt_t format);
 void fb_unblit(u32 x, u32 y, u32 w, u32 h, void *data, u32 stride);

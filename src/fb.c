@@ -589,6 +589,14 @@ void fb_set_active(bool active)
         iodev_console_kick();
 }
 
+/* main.c's post-probe console reactivation: on T6032 the probe left its
+ * results on screen and must not be torn by later console lines. */
+void fb_console_reactivate(void)
+{
+    if (chip_id != T6032)
+        fb_set_active(true);
+}
+
 void fb_shutdown(bool restore_logo)
 {
     if (!console.initialized)
