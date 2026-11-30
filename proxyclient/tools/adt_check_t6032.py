@@ -211,13 +211,13 @@ def main():
           absent(adt, "/arm-io/dart-pmp") and absent(adt, "/arm-io/dart-isp"),
           "dapf_init_fdt() skips missing nodes")
     ans = have(adt, "/arm-io/ans")
-    if ans is None:
-        check("ans present, translated reg[3] valid (nvme nvmmu path), die from bit 37 = 1",
-              False, "FAIL: /arm-io/ans missing")
-    else:
-        reg3 = ans.get_reg(3)[0]
-        check("ans present, translated reg[3] valid (nvme nvmmu path), die from bit 37 = 1",
-              reg3 != 0 and ((reg3 >> 37) & 3) == 1, hex(reg3))
+    try:
+        ans_reg3 = ans.get_reg(3)[0] if ans is not None else 0
+    except Exception:
+        ans_reg3 = 0
+    check("ans present, translated reg[3] valid (nvme nvmmu path), die from bit 37 = 1",
+          ans_reg3 != 0 and
+          ((ans_reg3 >> 37) & 3) == 1, hex(ans_reg3))
     check("smc and aop present (ascwrap-v6, as other M3-family ADTs)",
           have(adt, "/arm-io/smc") is not None and have(adt, "/arm-io/aop") is not None,
           "both present")

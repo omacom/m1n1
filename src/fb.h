@@ -41,6 +41,7 @@ void fb_shutdown(bool restore_logo);
 void fb_reinit(void);
 void fb_update(void);
 void fb_set_active(bool active);
+void fb_console_reactivate(void);
 
 void fb_blit(u32 x, u32 y, u32 w, u32 h, void *data, u32 stride, pix_fmt_t format);
 void fb_unblit(u32 x, u32 y, u32 w, u32 h, void *data, u32 stride);
@@ -55,5 +56,9 @@ void fb_improve_logo(void);
 void fb_console_scroll(u32 n);
 void fb_console_reserve_lines(u32 n);
 ssize_t fb_console_write(const char *bfr, size_t len);
+
+u32 fb_font_width(void);
+u32 fb_font_height(void);
+void fb_draw_scaled_text(u32 x, u32 y, u32 scale, rgb_t color, const char *str);
 
 #endif
