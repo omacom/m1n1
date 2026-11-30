@@ -47,6 +47,8 @@ int __attribute__((weak)) probe_mem_read(u64 addr, void *dst, u32 len)
 
     exc_guard = GUARD_MARK | GUARD_SILENT;
     memcpy(dst, (void *)(unsigned long)addr, len);
+    sysop("dsb sy");
+    sysop("isb");
     exc_guard = GUARD_OFF;
     return exc_count == before ? 0 : -1;
 }
@@ -92,6 +94,10 @@ static u32 probe_guarded_read32(u64 addr, int *faulted)
 
     exc_guard = GUARD_MARK | GUARD_SILENT;
     v = probe_mmio_read32(addr);
+    /* let a delayed SError land while the guard is still up, or it would
+     * reboot via exc_serr() after the guard is off */
+    sysop("dsb sy");
+    sysop("isb");
     *faulted = exc_count != before;
     exc_guard = GUARD_OFF;
     if (*faulted)
@@ -171,7 +177,7 @@ static void probe_render(const probe_t6032_data *d, const char *title, const cha
             per_line = 1;
         b32_lines = (b32_len + per_line - 1) / per_line;
         rows_small = 2 + d->tag_count + b32_lines;
-        if (s <= 2 || 8 * probe_font_h() * s + rows_small * probe_font_h() * small
+        if (s <= 1 || 8 * probe_font_h() * s + rows_small * probe_font_h() * small
                           <= fb.height * 9 / 10)
             break;
     }
@@ -410,8 +416,10 @@ void probe_t6032_run(void)
         if (faulted) {
             printf("probe: sgx idle; powering domain via pmgr (lost at restart)\n");
             probe_progress("powering sgx via pmgr...");
-            d.powered_gpu = 1;
-            probe_power_enable("/arm-io/sgx");
+            if (probe_power_enable("/arm-io/sgx") == 0)
+                d.powered_gpu = 1;
+            else
+                printf("probe: pmgr power enable FAILED; reads below stay unpowered\n");
         }
         for (i = faulted ? 0 : 1; i < PROBE_SGX_WORDS; i++) {
             d.sgx_words[i] = probe_guarded_read32(sgx_base + probe_sgx_offsets[i], &faulted);
@@ -420,6 +428,8 @@ void probe_t6032_run(void)
         }
         if (!d.sgx_words[0] || d.sgx_words[0] == 0xffffffff)
             memset(&d.family, 0, 5); /* decoded fields stay unknown */
+        else if (d.sgx_words[1] == 0xffffffff)
+            memset(&d.family, 0, 5); /* counts read faulted: topology stays unknown */
         else
             probe_decode_hwid(d.sgx_words[0], d.sgx_words[1], &d);
     }

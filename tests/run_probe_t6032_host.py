@@ -159,6 +159,8 @@ int pmgr_adt_power_enable(const char *path);
 #include "soc.h"
 #define min(a, b) (((a) < (b)) ? (a) : (b))
 #define max(a, b) (((a) > (b)) ? (a) : (b))
+/* host build: barriers are ARM-only, nothing to sync */
+#define sysop(op) do { } while (0)
 extern uint32_t board_id, chip_id;
 int printf(const char *fmt, ...);
 int snprintf(char *str, size_t size, const char *fmt, ...);
@@ -469,11 +471,19 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(argv[1], "payload-fail")) {
-        /* main.c's no-payload path: the probe rendered, then run_actions()
-         * re-activates the console for "No valid payload found". With the
-         * chip guard in fb_console_reactivate() the tail must not tear. */
+        /* main.c's no-payload path: 60 boot-log lines advance the console
+         * cursor into the band area, the probe renders its results, then
+         * run_actions() re-activates the console for "No valid payload
+         * found". With the chip guard in fb_console_reactivate() the tail
+         * must not draw; without it the tail lands inside the band and
+         * tears it, which the band comparison catches. */
         fb_setup(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0));
         fb_set_active(true);
+        char l[128];
+        for (int i = 0; i < 60; i++) {
+            int k = snprintf(l, sizeof l, "boot log line %d\n", i);
+            fb_console_write(l, k);
+        }
         probe_fb_demo_run();
         fb_console_reactivate();
         const char *t = "No valid payload found\nproxy line\n";
