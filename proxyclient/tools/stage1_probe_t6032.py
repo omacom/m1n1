@@ -137,7 +137,12 @@ def main():
     log(f"model: {dt.model}  target: {dt.target_type}  adt bytes: {len(adt_raw)}")
     ok, why = validate_board(dt)
     if not ok:
-        log(f"refused: this tool is T6032-only ({why})")
+        log(f"refusing: not a j575dap Mac Studio ({why}); no firmware or SGX reads were made")
+        log("send probe.txt and SHA256SUMS only; never send the private folder")
+        rep.close()
+        private = [n for n in ("adt.bin", "adt.txt", "gpu-text.bin") if os.path.exists(os.path.join(priv, n))]
+        write_sums(priv, private)
+        write_sums(out, ["probe.txt"])
         return 1
 
     # 1. GPU firmware image iBoot loaded (a memory read, no GPU register involved)
