@@ -1,6 +1,6 @@
 # carry.toml on omacom/m1n1 integration/aurora-7.3 (aura history; field reference: see the kernel's carry.toml)
-# Syncs integration/aurora-7.3 to v1.0.0b17 (5a244b5bcbaf) and matches the five
-# carries on carry/edgeB3-7.3 @ 06cc08b1a570.
+# Syncs integration/aurora-7.3 to v1.0.0b17 (5a244b5bcbaf) and matches the six
+# carries on carry/edgeB3-7.3 @ 7feed1009635.
 # Retired since 3d517e63e5e4: aura#294 (merged upstream as 7638fd4192f1, in b17)
 # and aura#233 (closed for aura#312, merged upstream as e6b1802c3490, in b17).
 package = "aura"
@@ -44,3 +44,9 @@ pr = "aurora-silicon/aura#550"   # commit 871a334a
 commit = "06cc08b1a570be659e32254ae7d796cdff9429ac"
 after = "36b6f2bd4daf67d666b70a5d7d65e91e86506f05"
 why = "payload: rank T8112 macOS 27+ device tree above legacy in ESP Stage 2 (fixes omacom/omarchy#21139; merged upstream as 1f77cab45647; retires once intake contains 1f77cab45647)"
+
+[[carry]]
+pr = "aurora-silicon/aura#647"   # commit 336ce642
+commit = "7feed1009635c67a4ee74ec7397b1cbe0d67d488"
+after = "06cc08b1a570be659e32254ae7d796cdff9429ac"
+why = "ctxr_exec: check ACC_CTXR_*_CTL_EL2 policy bits in ctxr_range() so T8140 raw Stage 1 boots are not falsely treated as confined (fixes omacom/omarchy-mac-installer#257)"
