@@ -443,15 +443,15 @@ static int dt_set_t8140_wfx_args(int node)
 
 /*
  * M3 graphics on by default, with no boot.bin config line. Every T8122 board (the M3 Airs J613,
- * J615, the 14" MacBook Pro J504, the iMacs), the M3 Pros (J514S, J516S) and the 16-inch M3 Max
- * with the 40-core GPU (J516C) hand the internal display and the GPU to the OS on every boot, as
- * M1 and M2 Macs do. Every other T6031 and T6034 board (the 14-inch M3 Max with the 40-core GPU
- * J514C, the T6034 Maxes J514M and J516M, and any other board of those chips) gets the display
- * default only, with no board list: whether the display is handed over is decided by the handoff
- * from the ADT (the running DCP image and its segments, kboot_display_handoff.c). Their GPU power
- * inputs would be stand-ins taken from other machines, not read from this one, so the GPU stays
- * off unless the owner turns it on with their own line. The J516C recipe keeps its board list for
- * that reason only: the stand-in GPU power model was run on that board. On T8122 the power inputs
+ * J615, the 14" MacBook Pro J504, the iMacs), the M3 Pros (J514S, J516S) and the M3 Maxes (the
+ * 40-core GPU J514C and J516C, and the T6034 J514M and J516M) hand the internal display and the
+ * GPU to the OS on every boot, as M1 and M2 Macs do, and as m1n1-aurora did on these boards with
+ * the 7.2 kernel. The Maxes' GPU power inputs are the same stand-ins on all four (no G15C leakage
+ * source or power model is read from any of them); the J516C has had this default all along. Any
+ * other T6031 board gets the display default only: whether the display is handed over is decided
+ * by the handoff from the ADT (the running DCP image and its segments, kboot_display_handoff.c),
+ * and its GPU stays off unless the owner turns it on with their own line. The T6031 recipe keeps
+ * its board list for that reason only. On T8122 the power inputs
  * that matter are this Mac's own (its ADT perf states and power values, its leakage fuse, its
  * powered identity), the same on every T8122 board, so T8122 has no board list. Each switch below
  * is put in /chosen as "1" unless a config line set it
@@ -475,12 +475,13 @@ static int dt_set_t8140_wfx_args(int node)
  * The Pro switches are its display handoff and GPU; its external display handoffs (t6030-dcpext,
  * t6030-dispext) keep their own lines.
  *
- * The J516C switches are its display handoff and GPU, each on its own as on the Pro: an owner's
- * chosen.asahi,t6031-gpu=0 keeps the GPU off and the display default still goes in, and
- * chosen.asahi,t6031-dcp=0 the other way round. The kernel decides whether it takes the display
- * over; one that does not leaves it on the boot framebuffer. Any other T6031 board (the J514C)
- * and every T6034 board get the display default only; T6034 external displays get no handoff.
- * There an owner's chosen.asahi,t6031-gpu=1 or chosen.asahi,t6034-gpu=1 still turns the GPU on.
+ * The J514C and J516C switches are their display handoff and GPU, each on its own as on the Pro:
+ * an owner's chosen.asahi,t6031-gpu=0 keeps the GPU off and the display default still goes in,
+ * and chosen.asahi,t6031-dcp=0 the other way round. The kernel decides whether it takes the
+ * display over; one that does not leaves it on the boot framebuffer. Every T6034 board gets its
+ * display handoff and GPU the same way, each on its own; T6034 external displays get no handoff.
+ * Any other T6031 board gets the display default only, and there an owner's
+ * chosen.asahi,t6031-gpu=1 still turns the GPU on.
  */
 struct m3_default_board {
     const char *soc;
@@ -504,12 +505,12 @@ static const char *const m3_air_switches[] = {"asahi,t8122-dcp", "asahi,t8122-gp
                                               "asahi,t8122-gpu-fuse-leakage", NULL};
 static const char *const m3_pro_boards[] = {"apple,j514s", "apple,j516s", NULL};
 static const char *const m3_pro_switches[] = {"asahi,t6030-dcp", "asahi,t6030-gpu", NULL};
-static const char *const m3_max_boards[] = {"apple,j516c", NULL};
+static const char *const m3_max_boards[] = {"apple,j514c", "apple,j516c", NULL};
 static const char *const m3_max_switches[] = {"asahi,t6031-dcp", "asahi,t6031-gpu", NULL};
-/* Any other T6031 (the J514C): the display default only; its GPU power inputs are stand-ins */
+/* Any other T6031: the display default only; its GPU power inputs are stand-ins */
 static const char *const m3_max_display_switches[] = {"asahi,t6031-dcp", NULL};
-/* Every T6034 (J514M, J516M): the display default only; its GPU power inputs are stand-ins */
-static const char *const m3_max14_switches[] = {"asahi,t6034-dcp", NULL};
+/* Every T6034 (J514M, J516M): the display and the GPU, as on the J516C */
+static const char *const m3_max14_switches[] = {"asahi,t6034-dcp", "asahi,t6034-gpu", NULL};
 static const char *const m3_air_graphics[] = {"asahi,t8122-", "asahi,j613-", "asahi,j615-", NULL};
 static const char *const m3_pro_graphics[] = {"asahi,t6030-", NULL};
 static const char *const m3_max_graphics[] = {"asahi,t6031-", NULL};
