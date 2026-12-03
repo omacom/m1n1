@@ -165,22 +165,22 @@ int main(void)
     assert(entries() == 2 && defaults() == 2 && chosen_is_default[0] && chosen_is_default[1]);
     assert(slot("asahi,t6031-dcp") == 0 && slot("asahi,t6031-gpu") == 1);
 
-    /* Every other T8122, T6031 and T6034 board gets its SoC's display default only (no board
-       list: the display handoff admits it from the ADT; the GPU power inputs would be
-       stand-ins): the J514C, J514M, J516M, the J433 iMac and boards no table names. The SoC is
-       the tree's root compatible. A T6030 board outside the Pro list, a board without its SoC,
-       M1/M2: untouched */
-    RESET(J514C); assert(!run()); expect_only(max, 1); assert(entries() == 1);
-    RESET(J514M); assert(!run()); expect_only(max14, 1); assert(entries() == 1);
-    RESET(J516M); assert(!run()); expect_only(max14, 1); assert(entries() == 1);
+    /* The J514C gets the J516C's display and GPU, every T6034 board (J514M, J516M) its display
+       and GPU (no board list), every T8122 board the Air recipe; every other T6031 board gets the
+       display default only (the display handoff admits it from the ADT; the GPU power inputs
+       would be stand-ins). The SoC is the tree's root compatible. A T6030 board outside the Pro
+       list, a board without its SoC, M1/M2: untouched */
+    RESET(J514C); assert(!run()); expect_only(max, 2); assert(entries() == 2);
+    RESET(J514M); assert(!run()); expect_only(max14, 2); assert(entries() == 2);
+    RESET(J516M); assert(!run()); expect_only(max14, 2); assert(entries() == 2);
     RESET(J433); assert(!run()); expect_only(air, 4); assert(entries() == 4);
     RESET("apple,j999\0apple,t8122\0apple,arm-platform"); assert(!run()); expect_only(air, 4);
     RESET("apple,j516s\0apple,t8122\0apple,arm-platform"); assert(!run()); expect_only(air, 4);
     RESET("apple,j999\0apple,t6031\0apple,arm-platform"); assert(!run()); expect_only(max, 1);
     RESET("apple,j516m\0apple,t6031\0apple,arm-platform"); assert(!run()); expect_only(max, 1);
     RESET("apple,j516s\0apple,t6031\0apple,arm-platform"); assert(!run()); expect_only(max, 1);
-    RESET("apple,j516c\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 1);
-    RESET("apple,j999\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 1);
+    RESET("apple,j516c\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 2);
+    RESET("apple,j999\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 2);
     UNTOUCHED("apple,j504\0apple,arm-platform");
     UNTOUCHED("apple,j504\0apple,t6030\0apple,arm-platform");
     UNTOUCHED("apple,j516m\0apple,arm-platform");
@@ -373,7 +373,7 @@ int main(void)
     TREE(J516C); assert(!run());
     expect_only(max, 2); assert(entries() == 2);
     TREE(J514C); assert(!run());
-    expect_only(max, 1); assert(entries() == 1);
+    expect_only(max, 2); assert(entries() == 2);
 
     /* an owner's later value for a defaulted switch is theirs and survives */
     RESET("apple,j613\0apple,t8122\0apple,arm-platform");
@@ -403,9 +403,9 @@ int main(void)
     TREE(J613); assert(!run());
     expect_only(air, 4); assert(entries() == 6 && defaults() == 4);
     TREE(J514C); assert(!run());
-    expect_only(max, 1); assert(entries() == 3 && defaults() == 1);
+    expect_only(max, 2); assert(entries() == 4 && defaults() == 2);
     TREE(J516M); assert(!run());
-    expect_only(max14, 1); assert(entries() == 3 && defaults() == 1);
+    expect_only(max14, 2); assert(entries() == 4 && defaults() == 2);
     TREE(J516C); assert(!run());
     expect_only(max, 2); assert(entries() == 4 && defaults() == 2);
     assert(kboot_set_chosen("asahi,t6031-gpu", "0") >= 0);   /* the owner takes the GPU over */
@@ -627,9 +627,9 @@ def test_the_j516c_defaults_are_the_switches_the_t6031_entries_read():
     handoff = (ROOT / "src/kboot_display_handoff.c").read_text()
     boards = between(kboot, "static const char *const m3_max_boards[]", "NULL};")
     assert '"apple,j516c"' in boards
-    assert '"apple,j514c"' not in boards
+    assert '"apple,j514c"' in boards
     assert "#ifdef" not in boards
-    # every other T6031 board (the J514C): the display default only, no board list
+    # every other T6031 board: the display default only, no board list
     assert "m3_max_j514c_boards" not in kboot
     assert 'm3_max_display_switches[] = {"asahi,t6031-dcp", NULL};' in kboot
     assert '{"apple,t6031", NULL, m3_max_display_switches, false, m3_max_graphics},' in kboot
@@ -637,6 +637,7 @@ def test_the_j516c_defaults_are_the_switches_the_t6031_entries_read():
             kboot.index('{"apple,t6031", NULL, m3_max_display_switches'))
     assert "J514C_BRINGUP" not in (ROOT / "Makefile").read_text()
     assert 'm3_max_switches[] = {"asahi,t6031-dcp", "asahi,t6031-gpu", NULL};' in kboot
+    assert 'm3_max14_switches[] = {"asahi,t6034-dcp", "asahi,t6034-gpu", NULL};' in kboot
     display = between(handoff, "static const struct dcp_soc dcp_soc_t6031 = {", "};")
     assert '.optin = "asahi,t6031-dcp",' in display and ".chip_gate = true," in display
     # no board list: every T6031 board whose ADT describes the display block is admitted
@@ -674,19 +675,19 @@ def test_j514c_normal_build_keeps_exact_board_soc_and_owner_optout(tmp_path):
     source = harness().split('int main(void)', 1)[0]
     main = r'''
 int main(void) {
-    RESET(J514C); assert(!run()); expect_only(max, 1);
+    RESET(J514C); assert(!run()); expect_only(max, N(max));
     RESET(J516C); assert(!run()); expect_only(max, N(max));
-    RESET(J514M); assert(!run()); expect_only(max14, 1);
-    RESET(J516M); assert(!run()); expect_only(max14, 1);
+    RESET(J514M); assert(!run()); expect_only(max14, N(max14));
+    RESET(J516M); assert(!run()); expect_only(max14, N(max14));
     RESET("apple,j514c\0apple,t6034\0apple,arm-platform");    /* the tree's SoC decides */
-    assert(!run()); expect_only(max14, 1);
+    assert(!run()); expect_only(max14, N(max14));
     RESET(J514C); assert(!kboot_set_chosen("asahi,t6031-gpu", "0"));
     assert(!run()); assert(armed("asahi,t6031-dcp"));
     assert(!armed("asahi,t6031-gpu"));
     RESET(J514C); assert(!kboot_set_chosen("asahi,t6031-dcp", "0"));
     assert(!run()); assert(present("asahi,t6031-dcp"));
-    assert(!armed("asahi,t6031-dcp")); assert(!present("asahi,t6031-gpu"));
-    assert(entries() == 1 && defaults() == 0);
+    assert(!armed("asahi,t6031-dcp")); assert(armed("asahi,t6031-gpu"));   /* each on its own */
+    assert(entries() == 2 && defaults() == 1);
     RESET(J514C); assert(!kboot_set_chosen("asahi,t6031-gpu", "1"));   /* the owner opts in */
     assert(!run()); assert(armed("asahi,t6031-gpu") && armed("asahi,t6031-dcp"));
     assert(entries() == 2 && defaults() == 1 && !chosen_is_default[slot("asahi,t6031-gpu")]);
@@ -706,14 +707,14 @@ def test_j514m_j516m_normal_build_and_independent_owner_optouts(tmp_path):
     source = harness().split('int main(void)', 1)[0]
     main = r'''
 int main(void) {
-    RESET(J514M); assert(!run()); expect_only(max14, 1);
-    RESET(J516M); assert(!run()); expect_only(max14, 1);
+    RESET(J514M); assert(!run()); expect_only(max14, N(max14));
+    RESET(J516M); assert(!run()); expect_only(max14, N(max14));
     RESET("apple,j514m\0apple,t6031\0apple,arm-platform");    /* the tree's SoC decides */
     assert(!run()); expect_only(max, 1);
     RESET(J514M); assert(!kboot_set_chosen("asahi,t6034-gpu", "0"));
     assert(!run()); assert(armed("asahi,t6034-dcp") && !armed("asahi,t6034-gpu"));
     RESET(J514M); assert(!kboot_set_chosen("asahi,t6034-dcp", "0"));
-    assert(!run()); assert(!armed("asahi,t6034-dcp") && !present("asahi,t6034-gpu"));
+    assert(!run()); assert(!armed("asahi,t6034-dcp") && armed("asahi,t6034-gpu"));
     RESET(J514M); assert(!kboot_set_chosen("asahi,t6034-gpu", "1"));   /* the owner opts in */
     assert(!run()); assert(armed("asahi,t6034-dcp") && armed("asahi,t6034-gpu"));
     assert(defaults() == 1 && !chosen_is_default[slot("asahi,t6034-gpu")]);
@@ -723,7 +724,7 @@ int main(void) {
     RESET(J516M); assert(!kboot_set_chosen("asahi,t6034-gpu", "0"));
     assert(!run()); assert(armed("asahi,t6034-dcp") && !armed("asahi,t6034-gpu"));
     RESET(J516M); assert(!kboot_set_chosen("asahi,t6034-dcp", "0"));
-    assert(!run()); assert(!armed("asahi,t6034-dcp") && !present("asahi,t6034-gpu"));
+    assert(!run()); assert(!armed("asahi,t6034-dcp") && armed("asahi,t6034-gpu"));
     RESET(J516M); assert(!kboot_set_chosen("asahi,m3-defaults", "0"));
     assert(!run()); assert(!present("asahi,t6034-gpu") && !present("asahi,t6034-dcp"));
     RESET(J516M); assert(!kboot_set_chosen("asahi,t6034-dcpext", "1"));
