@@ -16,6 +16,16 @@
  *   speaker-config        -> apple,speaker-config        (4 bytes: operating level and slots)
  *   amp-tx-zd-config      -> apple,amp-tx-zd-config      (8 bytes: sense output idle slots)
  *
+ * An amp-tx-zd-config row is the amp's SDOUT slots to drive zeros on when idle (the first four
+ * bytes, slot 0 in bit 0), and the kernel's amp driver uses it in place of the sound card's idle
+ * mask for that amp: dai-tdm-slot-tx-idle-mask-<n>, with dai-tdm-idle-mode-<n> "zero", on the
+ * dai-link that lists the amp n-th. On most Macs the row and the mask are the same slots. Where
+ * the card has a mask for an amp and the row disagrees with it on the slots the mask spans, no
+ * amp of that group gets its row and the card's masks stay in charge, as before the rows were
+ * passed on. The 13" M3 Air (J613) is such a Mac: its rows are the complement of the masks its
+ * speakers work with, and with the rows the speaker daemon reads bad IV sense (no speaker
+ * protection, silent speakers).
+ *
  * TAS5770L groups use the same four-byte speaker-config rows. Clear their rows in the input DT
  * before applying the current ADT so a rejected or absent group cannot retain a previous gain.
  * Missing properties and incomplete row arrays are omitted. Amps are matched by compatible and
@@ -36,6 +46,7 @@
 #define MAX_AMP_PROPS     4
 #define TAS5770_DT_COMPAT "ti,tas5770l"
 #define DT_SPEAKER_CONFIG "apple,speaker-config"
+#define ADT_AMP_TX_ZD     "amp-tx-zd-config"
 
 struct amp_prop {
     const char *adt;
@@ -56,7 +67,7 @@ static const struct amp_prop sn012776_props[] = {
     {"bop-config", "apple,bop-config", 0},
     {"amp-dcblocker-config", "apple,amp-dcblocker-config", 0},
     {"speaker-config", DT_SPEAKER_CONFIG, 4},
-    {"amp-tx-zd-config", "apple,amp-tx-zd-config", 8},
+    {ADT_AMP_TX_ZD, "apple,amp-tx-zd-config", 8},
 };
 
 static const struct amp_prop tas5770_props[] = {
@@ -135,6 +146,97 @@ static int dt_amp_by_addr(const void *dt, const char *compat, u32 addr)
         found = node;
     }
     return found;
+}
+
+/*
+ * The sound card's TDM idle mask for the DT amp @amp: dai-tdm-slot-tx-idle-mask-<n>, in idle
+ * mode "zero", of each dai-link whose codec list names the amp as its n-th codec. 1 with *mask set
+ * when the card has one, 0 when it has none or its codec list is not one phandle per amp, -1 when
+ * two dai-links give the amp different masks.
+ */
+static int dt_card_idle_mask(const void *dt, int amp, u32 *mask)
+{
+    u32 phandle = fdt_get_phandle(dt, amp);
+    int found = 0;
+
+    if (!phandle)
+        return 0;
+    for (int codec = fdt_next_node(dt, -1, NULL); codec >= 0;
+         codec = fdt_next_node(dt, codec, NULL)) {
+        const char *name = fdt_get_name(dt, codec, NULL);
+        int len, n;
+        const fdt32_t *dais;
+
+        /* "codec", or "codec@<n>" as the binding allows */
+        if (!name || strncmp(name, "codec", 5) || (name[5] && name[5] != '@'))
+            continue;
+        dais = fdt_getprop(dt, codec, "sound-dai", &len);
+        if (!dais || len <= 0 || len % (int)sizeof(*dais))
+            continue;
+        n = len / sizeof(*dais);
+        /* The index is the codec's place in the list only if every entry is a bare phandle */
+        bool bare = true;
+        for (int k = 0; k < n && bare; k++) {
+            int dai = fdt_node_offset_by_phandle(dt, fdt32_to_cpu(dais[k]));
+            const fdt32_t *cells = dai < 0 ? NULL : fdt_getprop(dt, dai, "#sound-dai-cells", &len);
+            bare = cells && len == sizeof(*cells) && !fdt32_to_cpu(*cells);
+        }
+        if (!bare)
+            continue;
+        for (int k = 0; k < n; k++) {
+            char prop[40];
+            const fdt32_t *m;
+
+            if (fdt32_to_cpu(dais[k]) != phandle)
+                continue;
+            const char *mode;
+            int link = fdt_parent_offset(dt, codec);
+
+            /* The mask takes effect only in the "zero" idle mode */
+            snprintf(prop, sizeof(prop), "dai-tdm-idle-mode-%d", k);
+            mode = fdt_getprop(dt, link, prop, &len);
+            if (!mode || len != sizeof("zero") || memcmp(mode, "zero", sizeof("zero")))
+                continue;
+            snprintf(prop, sizeof(prop), "dai-tdm-slot-tx-idle-mask-%d", k);
+            m = fdt_getprop(dt, link, prop, &len);
+            if (!m || len != sizeof(*m))
+                continue;
+            if (found && *mask != fdt32_to_cpu(*m))
+                return -1;
+            *mask = fdt32_to_cpu(*m);
+            found = 1;
+        }
+    }
+    return found;
+}
+
+/*
+ * Whether the amp-tx-zd-config @row for the DT amp at @addr may go to the kernel: not when the
+ * sound card has an idle mask for the amp that the row's slot mask contradicts on the bytes (eight
+ * slots each) up to the mask's highest set slot.
+ */
+static bool tx_zd_row_ok(const void *dt, const char *compat, const char *name, u32 addr,
+                         const u8 *row)
+{
+    u32 zd = row[0] | row[1] << 8 | row[2] << 16 | (u32)row[3] << 24, mask = 0, span;
+    int node = dt_amp_by_addr(dt, compat, addr);
+    int ret = node < 0 ? 0 : dt_card_idle_mask(dt, node, &mask);
+
+    if (ret < 0) {
+        printf("kboot: audio: %s: amp at 0x%x has two different card idle masks: "
+               "amp-tx-zd-config not passed on\n",
+               name, addr);
+        return false;
+    }
+    if (!ret)
+        return true;
+    span = mask >> 24 ? 0xffffffff : mask >> 16 ? 0xffffff : mask >> 8 ? 0xffff : 0xff;
+    if (!((zd ^ mask) & span))
+        return true;
+    printf("kboot: audio: %s: amp at 0x%x: amp-tx-zd-config slots 0x%08x contradict the card's "
+           "idle mask 0x%x: not passed on, the card's mask applies\n",
+           name, addr, zd, mask);
+    return false;
 }
 
 /* Set @name on the DT amp node @node (at I2C @addr) to @val (remove when @val is NULL) */
@@ -221,6 +323,24 @@ static int setup_amp_group(void *dt, const void *adt, int arm_io, int group,
             printf("kboot: audio: %s: %s has %u bytes for %d amps, not passed on\n", name,
                    family->props[p].adt, len, n);
             val = NULL;
+        }
+        /*
+         * Whether the group's amp-tx-zd-config rows may go on. If the card's idle masks contradict
+         * the row of any amp in the group, no amp of the group gets its row: the rows of one group
+         * are one layout, and an amp without a card mask (a tweeter) could otherwise zero the sense
+         * slots the masked amps carry. The card's masks then apply to the whole group, as before
+         * the rows were passed on.
+         */
+        if (val && !strcmp(family->props[p].adt, ADT_AMP_TX_ZD)) {
+            bool zd_ok = true;
+
+            for (int i = 0; i < n; i++)
+                zd_ok &= tx_zd_row_ok(dt, family->dt_compat, name, addrs[i], val + i * row);
+            if (!zd_ok) {
+                printf("kboot: audio: %s: amp-tx-zd-config not passed on for any of its %d amps\n",
+                       name, n);
+                val = NULL;
+            }
         }
         vals[p] = val;
         lens[p] = row ? row : len;
