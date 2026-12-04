@@ -490,6 +490,7 @@ static u64 SYS_IMP_APL_CTXR_A_LWR_EL1, SYS_IMP_APL_CTXR_A_UPR_EL1, SYS_IMP_APL_C
     SYS_IMP_APL_CTRR_D_UPR_EL1;
 static void *dt;
 static bool has_window;
+static bool exec_expected;
 static int mailbox_published;
 static char unavailable[128];
 static bool smp_resets_return_here(void) { return true; }
@@ -498,6 +499,7 @@ static bool pcie_sleep_reinit_possible(void) { return false; }
 static bool wdt_s2r_guard_supported(void) { return true; }
 static u64 smp_s2r_publish(void) { return 0x10008000000ULL; }
 static bool ctxr_exec_window(u64 *b, u64 *s) { (void)b; (void)s; return has_window; }
+static bool ctxr_exec_expected(void) { return exec_expected; }
 static int fdt_setprop_string(void *p, int node, const char *name, const char *val)
 {
     (void)p; (void)node;
@@ -531,8 +533,20 @@ int main(void)
     assert(!dt_set_s2r_mailbox(0) && !mailbox_published && strstr(unavailable, "CTXR_D armed"));
     fault_reg = NULL; fault_value = 0xacce5515abad1deaULL;
 
-    /* Lock-only CTXR_D (raw Stage 1 on T8140) is unarmed, so the mailbox is permitted. */
+    /* Lock-only CTXR_D on a non-execute-window chip is unarmed, so the mailbox is permitted. */
     SYS_IMP_APL_ACC_CTXR_D_CTL_EL2 = 0xc000000000000000ULL;
+    exec_expected = false; has_window = false;
+    mailbox_published = 0; unavailable[0] = 0;
+    assert(!dt_set_s2r_mailbox(0) && mailbox_published == 1 && !unavailable[0]);
+
+    /* Lock-only CTXR_D on an execute-window chip booting raw suppresses the mailbox. */
+    exec_expected = true; has_window = false;
+    mailbox_published = 0; unavailable[0] = 0;
+    assert(!dt_set_s2r_mailbox(0) && !mailbox_published &&
+           strstr(unavailable, "raw boot of an execute-window chip"));
+
+    /* Execute-window chip with an active Mach-O Stage 1 window publishes the mailbox. */
+    exec_expected = true; has_window = true;
     mailbox_published = 0; unavailable[0] = 0;
     assert(!dt_set_s2r_mailbox(0) && mailbox_published == 1 && !unavailable[0]);
 
