@@ -127,6 +127,7 @@ typedef struct {
     void *dart_disp, *iovad_dcp, *dart_dcp;
 } dcp_dev_t;
 static char dcp_pmgr_dev[16] = "DISP0_CPU0";
+static bool dcp_power_inherited;
 static u32 dcp_die;
 static bool dcp_running;
 static int endpoint_result, afk_result, resets, released, darts, iovads, freed;
@@ -143,6 +144,7 @@ static void rtkit_free(void *rtk) { released++; }
 static void dart_shutdown(void *dart) { darts++; }
 static void iovad_shutdown(void *iovad, void *dart) { iovads++; }
 static void record_free(void *p) { freed++; }
+static void dptx_phy_shutdown(void *p) { record_free(p); }
 #define free(p) record_free(p)
 ''' + bodies + r'''
 #undef free
@@ -184,6 +186,14 @@ int main(void)
     assert(dcp_shutdown(&dcp, true) == 0 && slept && resets == 1);
     assert(released == 1 && darts == 2 && iovads == 1 && freed == 2);
     assert(!dcp_left_running());
+
+    /* A DCP the boot loader started is put to sleep but never reset: its CPU domain stays
+     * under hardware control. */
+    reset(0, 0, true);
+    dcp_power_inherited = true;
+    assert(dcp_shutdown(&dcp, true) == 0 && slept && resets == 0);
+    assert(released == 1 && darts == 2 && iovads == 1 && freed == 2);
+    dcp_power_inherited = false;
     return 0;
 }
 '''
@@ -252,6 +262,7 @@ struct dcp_dev {
 static const afk_epic_service_ops_t dcp_system_ops[1], dcp_dptx_ops[1], dcp_dpav_ops[1],
     iboot_service_ops[1];
 static char dcp_pmgr_dev[16] = "DISP0_CPU0";
+static bool dcp_power_inherited;
 static u32 dcp_die;
 static bool dcp_running;
 
@@ -311,6 +322,7 @@ static void pmgr_reset(u32 die, const char *name) {}
 static void rtkit_free(void *rtk) {}
 static void dart_shutdown(void *dart) {}
 static void iovad_shutdown(void *iovad, void *dart) {}
+static void dptx_phy_shutdown(void *p) { record_free(p); }
 #define free(p) record_free(p)
 ''' + bodies + r'''
 #undef free
