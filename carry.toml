@@ -1,52 +1,53 @@
 # carry.toml on omacom/m1n1 integration/aurora-7.3 (aura history; field reference: see the kernel's carry.toml)
-# Syncs integration/aurora-7.3 to v1.0.0b17 (5a244b5bcbaf) and matches the six
-# carries on carry/edgeB3-7.3 @ 7feed1009635.
-# Retired since 3d517e63e5e4: aura#294 (merged upstream as 7638fd4192f1, in b17)
-# and aura#233 (closed for aura#312, merged upstream as e6b1802c3490, in b17).
+# Syncs integration/aurora-7.3 to v1.0.0b18 (16648d690ed9) and matches the six
+# carries on carry/edgeB5-7.3 @ bddf45414bcf.
+# Retired since v1.0.0b17: aura#290 (superseded by aura#604, in b18),
+# aura#293 (merged as 42243c6b8faf, in b18), and aura#550 (merged as 1f77cab45647, in b18).
 package = "aura"
 series = "7.3"
 
 [upstream]
 repo = "https://github.com/aurora-silicon/aura.git"
 ref = "main"
-intake = "5a244b5bcbaf4a2751abea18dc0dd8e71c325e46"   # v1.0.0b17
+intake = "16648d690ed9738673a8fe064a9e188b83fe82bb"   # v1.0.0b18
 
 [inputs]
 repo = "https://github.com/omacom/m1n1.git"
 tag_prefix = "aura-"   # PR numbers below are aurora-silicon/aura, not omacom/m1n1
 
 [[carry]]
-pr = "aurora-silicon/aura#290"   # head 20aff507
-commit = "2786048d7b6f5e3c9e240eb39e63a18a1e153f44"
-why = "kboot: default the display on the J504, J514C, J514M and J516M"
-closed_ok = "closed 2026-11-30 in favor of aura#604 (reworked ADT admission + asahi,t6034-* namespace requiring matching linux#2148 update). Kept on v1.0.0b17 until the post-b17 sync"
+pr = "aurora-silicon/aura#647"
+commit = "6a55fe50da5f0803c4321014ef72f7f41c15a7d9"
+after = "16648d690ed9738673a8fe064a9e188b83fe82bb"
+why = "ctxr_exec: check ACC_CTXR_*_CTL_EL2 policy bits in ctxr_range() so T8140 raw Stage 1 boots are not falsely treated as confined (fixes omacom/omarchy-mac-installer#257)"
 
 [[carry]]
-pr = "aurora-silicon/aura#291"   # head 002d618b
-commit = "f3fae42a0c4588ef3eee35959a2fba6482db6b88"
-after = "2786048d7b6f5e3c9e240eb39e63a18a1e153f44"
-why = "kboot_audio: pass amp-tx-zd-config on only where the card's idle masks agree"
-
-[[carry]]
-pr = "aurora-silicon/aura#292"   # head b1d3ac4a
-commit = "6993dc9f62ad77212f5d64c0462b1ab9f6b6479d"
-after = "f3fae42a0c4588ef3eee35959a2fba6482db6b88"
+pr = "aurora-silicon/aura#292"
+commit = "5e8f191931abdfc8e2ce38c5775314261a5bb347"
+after = "6a55fe50da5f0803c4321014ef72f7f41c15a7d9"
 why = "display/dptx: don't reject a DPTX connect reply over the unk field"
 
 [[carry]]
-pr = "aurora-silicon/aura#293"   # head af837e99
-commit = "36b6f2bd4daf67d666b70a5d7d65e91e86506f05"
-after = "6993dc9f62ad77212f5d64c0462b1ab9f6b6479d"
-why = "kboot: give the J616s the J614s camera and SEP handoff (merged upstream as 42243c6b8faf; retires once intake contains 42243c6b8faf)"
+pr = "aurora-silicon/aura#291"
+commit = "31a9f79ef045b127b0240708a984952fea518ff3"
+after = "5e8f191931abdfc8e2ce38c5775314261a5bb347"
+why = "kboot_audio: pass amp-tx-zd-config on only where the card's idle masks agree"
 
 [[carry]]
-pr = "aurora-silicon/aura#550"   # commit 871a334a
-commit = "06cc08b1a570be659e32254ae7d796cdff9429ac"
-after = "36b6f2bd4daf67d666b70a5d7d65e91e86506f05"
-why = "payload: rank T8112 macOS 27+ device tree above legacy in ESP Stage 2 (fixes omacom/omarchy#21139; merged upstream as 1f77cab45647; retires once intake contains 1f77cab45647)"
+pr = "aurora-silicon/aura#648"
+commit = "6703781202046bc9fdea1baf00d12f1ea7029bdf"
+after = "31a9f79ef045b127b0240708a984952fea518ff3"
+why = "kboot: give every T8122 board (including J504) the M3 graphics defaults (merged upstream post-b18; retires once intake contains it)"
 
 [[carry]]
-pr = "aurora-silicon/aura#647"   # commit 336ce642
-commit = "7feed1009635c67a4ee74ec7397b1cbe0d67d488"
-after = "06cc08b1a570be659e32254ae7d796cdff9429ac"
-why = "ctxr_exec: check ACC_CTXR_*_CTL_EL2 policy bits in ctxr_range() so T8140 raw Stage 1 boots are not falsely treated as confined (fixes omacom/omarchy-mac-installer#257)"
+ours = "m3-max-gpu-defaults"
+commit = "3f0fcc9d55cbd7f989d0ef8133382c1045f45012"
+after = "6703781202046bc9fdea1baf00d12f1ea7029bdf"
+why = "kboot: turn the GPU on by default on the J514C, J514M and J516M beside their display default, as m1n1-aurora had on 7.2 (omacom/m1n1#31, #32, #42)"
+upstream = "not upstream (aurora-silicon/aura#616); omacom-side graphics default until upstream qualifies J514C/J514M/J516M"
+
+[[carry]]
+pr = "aurora-silicon/aura#671"
+commit = "bddf45414bcf6b0245da67db8477ef111ad3df29"
+after = "3f0fcc9d55cbd7f989d0ef8133382c1045f45012"
+why = "kboot: withhold /chosen/aurora,s2r-mailbox (and record /chosen/aurora,s2r-unavailable) on raw boots of execute-window chips (ctxr_exec_expected() && !ctxr_exec_window()), keeping raw-Stage-1 MacBook Neos on s2idle instead of rebooting on deep sleep"
