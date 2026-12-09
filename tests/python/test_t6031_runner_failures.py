@@ -83,6 +83,33 @@ static int dt_set_pmp_t6031(void) { return 0;
 }
 static const struct pmp_values_soc pmp_values_t6031 = {
 };
+int kboot_fdt_path_exact(const void *fdt, const char *path) { return 0;
+}
+static u32 pmp_prop_size(const struct adt_property *prop) { return 0;
+}
+struct m3_default_board {
+};
+static const struct m3_default_board m3_default_boards[] = {
+};
+#define M3_DEFAULTS_SWITCH "asahi,m3-defaults"
+static const char *kboot_chosen_param(const char *name)
+{ return 0;
+}
+static void dt_drop_m3_defaults(void)
+{
+}
+static void dt_drop_m3_graphics(const struct m3_default_board *e)
+{
+}
+static int dt_set_m3_defaults(void)
+{ return 0;
+}
+int kboot_set_chosen(const char *name, const char *value)
+{ return 0;
+}
+void kboot_delete_chosen(const char *name)
+{
+}
 """)
     for name in (*display_handoff_sources(REPO), "kboot_gpu.c",
                  "kboot_gpu26.c", "kboot_gpu_t6031.c", "kboot_gpu_t8122_power.c",
