@@ -5,7 +5,7 @@
 #   sh tests/run-t6031-igpu.sh <adt-allowlist.txt> [kernel-j5x6c.dtb...]
 #   T6031_EXPECT_PIPES=4 sh tests/run-t6031-igpu.sh <allow> <t6031-j516c.dtb>
 #
-# Runs tests/run-t6031-handoff.sh's igpu-matrix and dispext-fail-soft scenarios on
+# Runs tests/run-t6031-handoff.sh's igpu-matrix, dispext-fail-soft and no-dcpext0 scenarios on
 # tests/t6031-j516c-handoff.dts and on every kernel device tree given (J514C and J516C roots,
 # chosen.asahi,t6031-dispext absent/0/1, switches from the real dt_set_m3_defaults()). Then, on a
 # copy of the tree, each production mutation below must make them fail: the matrix would not
@@ -43,7 +43,7 @@ matrix() { # matrix <tree root> <label> [dtb] [expected pipes]
     out="$tmp/out-$2"
     mkdir -p "$out"
     if T6031_DTB=${3:-} T6031_EXPECT_PIPES=${4:-} T6031_OUT="$out" sh "$1/tests/run-t6031-handoff.sh" "$allow" \
-        igpu-matrix dispext-fail-soft > "$tmp/$2.log" 2>&1; then
+        igpu-matrix dispext-fail-soft no-dcpext0 > "$tmp/$2.log" 2>&1; then
         return 0
     fi
     return 1

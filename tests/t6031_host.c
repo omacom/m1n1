@@ -392,6 +392,7 @@ struct opts {
     /* dcpext0..3: dispextN_fe on and their display DARTs translating into empty tables */
     bool dispext_on;
     int dispext_dirty; /* 1 + the dcpext whose display DART SID 0 table holds a stray entry */
+    bool drop_dcpext0;
 };
 
 /* T6031 dcpext0..3 (kboot_display_handoff.c dcpext6_insts_t6031[], the J516C ADT) */
@@ -1318,7 +1319,7 @@ static bool resv_overlap(const struct resv *a, const struct resv *b)
     return a->base < b->base + b->size && b->base < a->base + a->size;
 }
 
-/* dcpextN nodes the dcpext handoff may take: the alias resolves and the node is "disabled" */
+/* dcpextN nodes the dcpext handoff may take: each alias resolves to a "disabled" node */
 static int dcpext_candidates(const void *dt, bool *cand)
 {
     int n = 0;
@@ -1327,8 +1328,7 @@ static int dcpext_candidates(const void *dt, bool *cand)
         snprintf(alias, sizeof(alias), "dcpext%d", x);
         int node = fdt_path_offset(dt, alias);
         const char *st = node < 0 ? NULL : fdt_getprop(dt, node, "status", NULL);
-        /* dcpext0 is required: without it no later processor is handed off either */
-        cand[x] = node >= 0 && st && !strcmp(st, "disabled") && (x == 0 || cand[0]);
+        cand[x] = node >= 0 && st && !strcmp(st, "disabled");
         n += cand[x];
     }
     return n;
@@ -1383,6 +1383,13 @@ static void igpu_cell(const char *board_name, const char *compat, int compat_len
     load_adt();
     void *dt = load_dt_plain(160 * 1024);
     assert(!fdt_setprop(dt, 0, "compatible", compat, compat_len));
+    char dropped_path[128] = "";
+    if (o->drop_dcpext0) {
+        int node0 = fdt_path_offset(dt, "dcpext0");
+        int aliases = fdt_path_offset(dt, "/aliases");
+        assert(node0 >= 0 && !fdt_get_path(dt, node0, dropped_path, sizeof(dropped_path)));
+        assert(aliases >= 0 && !fdt_delprop(dt, aliases, "dcpext0"));
+    }
     check(!chosen_str(dt, "asahi,t6031-gpu") && !chosen_str(dt, "asahi,t6031-dcp"),
           "%s: the input tree has no graphics switch (nothing injected)", tag);
     const char *config[] = {"asahi,t6031-dispext", dispext, NULL};
@@ -1457,6 +1464,17 @@ static void igpu_cell(const char *board_name, const char *compat, int compat_len
         check(s.dart[x] == dart_ok, "%s: dispext%d display DART %s", tag, x,
               dart_ok ? "published" : "refused, fail-soft");
     }
+    if (dropped_path[0]) {
+        int node0 = fdt_path_offset(dt, dropped_path);
+        const char *st0 = node0 < 0 ? NULL : fdt_getprop(dt, node0, "status", NULL);
+        const void *m0 =
+            node0 < 0 ? NULL : fdt_getprop(dt, node0, "apple,t6030-dcpext-memory-ready", NULL);
+        check(node0 >= 0, "%s: dropped dcpext0 node still exists at %s", tag, dropped_path);
+        check(!m0, "%s: dropped dcpext0 (%s) has no memory handoff marker", tag, dropped_path);
+        check(st0 && !strcmp(st0, "disabled"),
+              "%s: dropped dcpext0 (%s) remains disabled (%s)", tag, dropped_path,
+              st0 ? st0 : "missing");
+    }
     check(s.data_heap == 2 * s.markers && s.pt == 2 * s.darts,
           "%s: %d dcpextN-{data,heap} and %d dispextN-pt{0,4} reservations (%d pipes, %d DARTs)",
           tag, s.data_heap, s.pt, s.markers, s.darts);
@@ -1511,6 +1529,28 @@ static void sc_dispext_fail_soft(void *unused)
     }
 }
 
+/* Removing /aliases/dcpext0 still hands off dcpext1..3 independently */
+static void sc_no_dcpext0(void *dt)
+{
+    bool orig_cand[4];
+    int orig_pipes = dcpext_candidates(dt, orig_cand);
+    int exp = expect_pipes();
+
+    if (exp > 0)
+        check(orig_pipes == exp && orig_cand[0],
+              "no-dcpext0: input tree has %d disabled dcpext candidates (expected %d, dcpext0=%d)",
+              orig_pipes, exp, orig_cand[0]);
+    if (!orig_cand[0]) {
+        printf("ok no-dcpext0 skipped (input tree has no disabled dcpext0 alias; %d candidates)\n",
+               orig_pipes);
+        return;
+    }
+    for (int b = 0; b < 2; b++)
+        igpu_cell(b ? "J516C" : "J514C", b ? J516C_COMPAT : J514C_COMPAT,
+                  b ? sizeof(J516C_COMPAT) : sizeof(J514C_COMPAT), "1",
+                  &(struct opts){.dispext_on = true, .drop_dcpext0 = true}, orig_pipes - 1);
+}
+
 static const struct {
     const char *name;
     void (*fn)(void *dt);
@@ -1536,6 +1576,7 @@ static const struct {
     {"small-dt", sc_small_dt},
     {"igpu-matrix", sc_igpu_matrix},
     {"dispext-fail-soft", sc_dispext_fail_soft},
+    {"no-dcpext0", sc_no_dcpext0},
 };
 
 int main(int argc, char **argv)
