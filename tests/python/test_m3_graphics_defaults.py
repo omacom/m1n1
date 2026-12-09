@@ -735,3 +735,60 @@ int main(void) {
     run_c(tmp_path, 'j514m-default',
           '#pragma GCC diagnostic ignored "-Wunused-function"\n'
           '#pragma GCC diagnostic ignored "-Wunused-variable"\n' + source + main)
+
+
+def test_t6031_igpu_invariant_across_dispext_and_dcpext_lines(tmp_path):
+    """The I-GPU invariant on both M3 Max boards: whatever an owner sets for the external pipes
+    (asahi,t6031-dispext and asahi,t6031-dcpext absent, =0 or =1, in either order, before or
+    after the defaults ran once), dt_set_m3_defaults() still arms asahi,t6031-gpu and -dcp as
+    defaults and never adds a dispext/dcpext line itself. Only the owner's own =0 or the
+    asahi,m3-defaults switch turns the GPU off. tests/run-t6031-igpu.sh boots the same defaults
+    through the display, GPU and dcpext handoffs."""
+    source = harness().split('int main(void)', 1)[0]
+    main = r'''
+static void igpu(const char *compat, int compat_len, const char *dispext, const char *dcpext,
+                 int dispext_first)
+{
+    reset(compat, compat_len);
+    if (dispext_first && dispext) assert(kboot_set_chosen("asahi,t6031-dispext", dispext) >= 0);
+    if (dcpext) assert(kboot_set_chosen("asahi,t6031-dcpext", dcpext) >= 0);
+    if (!dispext_first && dispext) assert(kboot_set_chosen("asahi,t6031-dispext", dispext) >= 0);
+    for (int boot = 0; boot < 2; boot++) {        /* a second preparation sees the same */
+        if (boot) tree(compat, compat_len);
+        assert(!run());
+        assert(armed("asahi,t6031-gpu") && chosen_is_default[slot("asahi,t6031-gpu")]);
+        assert(armed("asahi,t6031-dcp") && chosen_is_default[slot("asahi,t6031-dcp")]);
+        assert(defaults() == 2);
+        assert(entries() == 2 + !!dispext + !!dcpext);
+        /* the owner's external-pipe lines stay exactly as written, never a default */
+        if (dispext) assert(!chosen_is_default[slot("asahi,t6031-dispext")] &&
+                            !strcmp(chosen_params[slot("asahi,t6031-dispext")][1], dispext));
+        else assert(!present("asahi,t6031-dispext"));
+        if (dcpext) assert(!chosen_is_default[slot("asahi,t6031-dcpext")]);
+        else assert(!present("asahi,t6031-dcpext"));
+        for (int i = 0; i < N(max14); i++) assert(!present(max14[i]));
+    }
+}
+int main(void) {
+    static const char *v[] = {NULL, "0", "1"};
+    for (int b = 0; b < 2; b++)
+        for (int d = 0; d < 3; d++)
+            for (int e = 0; e < 3; e++)
+                for (int order = 0; order < 2; order++) {
+                    if (b) igpu(J516C, sizeof(J516C), v[d], v[e], order);
+                    else igpu(J514C, sizeof(J514C), v[d], v[e], order);
+                }
+    /* only the owner turns the GPU off, and dispext=1 never turns it back on */
+    RESET(J514C); assert(kboot_set_chosen("asahi,t6031-dispext", "1") >= 0);
+    assert(kboot_set_chosen("asahi,t6031-gpu", "0") >= 0);
+    assert(!run()); assert(!armed("asahi,t6031-gpu") && armed("asahi,t6031-dcp"));
+    RESET(J516C); assert(kboot_set_chosen("asahi,t6031-dispext", "1") >= 0);
+    assert(kboot_set_chosen("asahi,m3-defaults", "0") >= 0);
+    assert(!run()); assert(!present("asahi,t6031-gpu") && !present("asahi,t6031-dcp"));
+    puts("ok");
+    return 0;
+}
+'''
+    run_c(tmp_path, 't6031-igpu-invariant',
+          '#pragma GCC diagnostic ignored "-Wunused-function"\n'
+          '#pragma GCC diagnostic ignored "-Wunused-variable"\n' + source + main)

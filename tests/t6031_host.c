@@ -36,12 +36,16 @@
 #include "utils.h"
 
 #include "libfdt/libfdt.h"
+#include "t6031_unmodelled.h"
 
 #undef printf
 
 int dt_set_display_handoff(void *dt);
 int dt_set_gpu(void *dt);
 void host_pmp_t6031(void *dt); /* the run script's copy of kboot.c's dt_set_pmp_t6031() */
+/* The run script's copy of kboot.c's dt_set_m3_defaults() and its /chosen table */
+int host_m3_defaults(void *dt, const char *const *config);
+int host_m3_is_default(const char *name);
 
 /* ---------- aura globals and stubs ---------- */
 
@@ -385,7 +389,16 @@ static const char *sim_rtkit = "RTKit-2419.140.12.release";
 
 struct opts {
     bool stray_map, dcp_stopped, display_off, gpu_fault;
+    /* dcpext0..3: dispextN_fe on and their display DARTs translating into empty tables */
+    bool dispext_on;
+    int dispext_dirty; /* 1 + the dcpext whose display DART SID 0 table holds a stray entry */
+    bool drop_dcpext0;
 };
+
+/* T6031 dcpext0..3 (kboot_display_handoff.c dcpext6_insts_t6031[], the J516C ADT) */
+#define PMGR2 0x292800000UL
+static const u32 dispext_ps[4] = {0x4a0, 0x4f0, 0x500, 0x480};
+static const u64 dispext_dart[4] = {0x305304000UL, 0x449304000UL, 0x44d304000UL, 0x2c9304000UL};
 
 /* Display power off as kboot finds it: set after pmgr_init(), which powers parents of active
  * devices */
@@ -475,6 +488,30 @@ static void world(const struct opts *o)
     reg_set(DART_DISP0 + 0x1400, ttbr_of(p0.lo), R_PLAIN);
     reg_set(DART_DISP0 + 0x1000 + 4 * 4, 1, R_PLAIN);
     reg_set(DART_DISP0 + 0x1400 + 4 * 4, ttbr_of(p4.lo), R_PLAIN);
+
+    /*
+     * SIMULATED dcpext0..3 display DARTs (dart-dispextN), when asked: dispextN_fe on, SID 0 and
+     * 4 translating into empty tables at the ADT's pt-regions, TTBR/TCR locked as dart-disp0's.
+     * Otherwise their power states read 0 (gated) and no display DART register exists.
+     */
+    for (int x = 0; o->dispext_on && x < 4; x++) {
+        char path[48];
+        snprintf(path, sizeof(path), "/arm-io/dart-dispext%d", x);
+        reg_set(PMGR2 + dispext_ps[x], 0xff, R_PS);
+        reg_set(dispext_dart[x] + 0x200, 0x1e1, R_PLAIN);
+        for (int k = 0; k < 2; k++) {
+            struct pt t;
+            int sid = k ? 4 : 0;
+            adt_pair(path, k ? "pt-region-4" : "pt-region-0", &lo, &hi);
+            pt_init(&t, lo, hi);
+            reg_set(dispext_dart[x] + 0x1000 + 4 * sid, 1, R_PLAIN);
+            reg_set(dispext_dart[x] + 0x1400 + 4 * sid, ttbr_of(t.lo), R_PLAIN);
+            if (o->dispext_dirty == x + 1 && !k) {
+                u64 stray = 0x10010000003UL;
+                memcpy(dram_at(t.lo, 8), &stray, 8);
+            }
+        }
+    }
 }
 
 /* ---------- checks ---------- */
@@ -588,7 +625,7 @@ static bool marked(const void *dt, const char *path)
 }
 
 #define DCP     "/soc/dcp@386c00000"
-#define DISP    "/soc/display-subsystem"
+#define DISP    "disp0" /* /soc/display-subsystem here, /display-subsystem in a kernel DT */
 #define PIODMA  DCP "/piodma"
 #define GPU     "/soc/gpu@40a400000"
 #define AGXMBOX "/soc/mbox@40a408000"
@@ -1227,6 +1264,293 @@ static void sc_small_dt(void *dt)
     expect_power_restored();
 }
 
+/* ---------- I-GPU invariant and the four-pipe dcpext handoff (J514C, J516C) ---------- */
+
+#define J514C_COMPAT "apple,j514c\0apple,t6031\0apple,arm-platform"
+#define J516C_COMPAT "apple,j516c\0apple,t6031\0apple,arm-platform"
+
+/* The input tree as kboot_prepare_dt() opens it: no switch set by the test */
+static void *load_dt_plain(int room)
+{
+    static u8 dt[1 << 21];
+    assert(!fdt_open_into(dt_in, dt, fdt_totalsize(dt_in) + room));
+    return dt;
+}
+
+static const char *chosen_str(const void *dt, const char *name)
+{
+    int len;
+    const char *v = prop(dt, CHOSEN, name, &len);
+    return v && len > 0 && !v[len - 1] ? v : NULL;
+}
+
+struct resv {
+    char name[64];
+    u64 base, size;
+    bool nomap, ext, gpu;
+};
+
+static int collect_resv(const void *dt, struct resv *r, int max)
+{
+    int rm = node_at(dt, "/reserved-memory"), child, n = 0, len;
+    const fdt32_t *gpu_mr = prop(dt, GPU, "memory-region", &len);
+    int gpu_n = gpu_mr ? len / 4 : 0;
+    fdt_for_each_subnode(child, dt, rm)
+    {
+        const fdt64_t *reg = fdt_getprop(dt, child, "reg", &len);
+        if (!reg || len < 16 || n >= max)
+            continue;
+        const char *name = fdt_get_name(dt, child, NULL);
+        struct resv *e = &r[n++];
+        snprintf(e->name, sizeof(e->name), "%s", name);
+        e->base = fdt64_ld(reg);
+        e->size = fdt64_ld(reg + 1);
+        e->nomap = fdt_getprop(dt, child, "no-map", NULL) != NULL;
+        e->ext = !strncmp(name, "dcpext", 6) || !strncmp(name, "dispext", 7);
+        e->gpu = !strncmp(name, "uat-", 4);
+        for (int i = 0; i < gpu_n; i++)
+            e->gpu |= fdt_get_phandle(dt, child) == fdt32_ld(gpu_mr + i);
+    }
+    return n;
+}
+
+static bool resv_overlap(const struct resv *a, const struct resv *b)
+{
+    return a->base < b->base + b->size && b->base < a->base + a->size;
+}
+
+/* dcpextN nodes the dcpext handoff may take: each alias resolves to a "disabled" node */
+static int dcpext_candidates(const void *dt, bool *cand)
+{
+    int n = 0;
+    for (int x = 0; x < 4; x++) {
+        char alias[16];
+        snprintf(alias, sizeof(alias), "dcpext%d", x);
+        int node = fdt_path_offset(dt, alias);
+        const char *st = node < 0 ? NULL : fdt_getprop(dt, node, "status", NULL);
+        cand[x] = node >= 0 && st && !strcmp(st, "disabled");
+        n += cand[x];
+    }
+    return n;
+}
+
+struct ext_state {
+    int markers, data_heap, pt, darts, enabled;
+    bool marker[4], dart[4];
+};
+
+static void ext_state(const void *dt, struct ext_state *s, const struct resv *r, int nr)
+{
+    memset(s, 0, sizeof(*s));
+    for (int x = 0; x < 4; x++) {
+        char alias[16], path[64];
+        snprintf(alias, sizeof(alias), "dcpext%d", x);
+        int node = fdt_path_offset(dt, alias), len;
+        const fdt32_t *m = node < 0 ? NULL : fdt_getprop(dt, node, "apple,t6030-dcpext-memory-ready", &len);
+        s->marker[x] = m && len == 4 && fdt32_ld(m) == 1;
+        s->markers += s->marker[x];
+        const char *st = node < 0 ? NULL : fdt_getprop(dt, node, "status", NULL);
+        s->enabled += st && !strcmp(st, "okay");
+        snprintf(path, sizeof(path), "/soc/iommu@%lx", (unsigned long)dispext_dart[x]);
+        int d = node_at(dt, path);
+        s->dart[x] = d >= 0 && !fdt_node_check_compatible(dt, d, "apple,t6031-dart");
+        s->darts += s->dart[x];
+        if (d >= 0) {
+            const char *dst = fdt_getprop(dt, d, "status", NULL);
+            check(dst && !strcmp(dst, "disabled"), "dispext%d DART published disabled", x);
+        }
+    }
+    for (int i = 0; i < nr; i++) {
+        if (!strncmp(r[i].name, "dcpext", 6) &&
+            (strstr(r[i].name, "-data@") || strstr(r[i].name, "-heap@")))
+            s->data_heap++;
+        if (!strncmp(r[i].name, "dispext", 7) &&
+            (strstr(r[i].name, "-pt0@") || strstr(r[i].name, "-pt4@")))
+            s->pt++;
+    }
+}
+
+static int grew_max;
+
+/* One boot: board, an owner's asahi,t6031-dispext line (NULL: none), the world */
+static void igpu_cell(const char *board_name, const char *compat, int compat_len,
+                      const char *dispext, const struct opts *o, int want_pipes)
+{
+    char tag[64];
+    snprintf(tag, sizeof(tag), "%s dispext=%s%s", board_name, dispext ? dispext : "absent",
+             o->dispext_dirty ? " dirty-dart" : o->dispext_on ? "" : " dispext-off");
+    world(o);
+    load_adt();
+    void *dt = load_dt_plain(160 * 1024);
+    assert(!fdt_setprop(dt, 0, "compatible", compat, compat_len));
+    char dropped_path[128] = "";
+    if (o->drop_dcpext0) {
+        int node0 = fdt_path_offset(dt, "dcpext0");
+        int aliases = fdt_path_offset(dt, "/aliases");
+        assert(node0 >= 0 && !fdt_get_path(dt, node0, dropped_path, sizeof(dropped_path)));
+        assert(aliases >= 0 && !fdt_delprop(dt, aliases, "dcpext0"));
+    }
+    check(!chosen_str(dt, "asahi,t6031-gpu") && !chosen_str(dt, "asahi,t6031-dcp"),
+          "%s: the input tree has no graphics switch (nothing injected)", tag);
+    const char *config[] = {"asahi,t6031-dispext", dispext, NULL};
+    check(!host_m3_defaults(dt, dispext ? config : NULL), "%s: dt_set_m3_defaults()", tag);
+    const char *gsw = chosen_str(dt, "asahi,t6031-gpu"), *dsw = chosen_str(dt, "asahi,t6031-dcp");
+    check(gsw && !strcmp(gsw, "1") && host_m3_is_default("asahi,t6031-gpu") && dsw &&
+              !strcmp(dsw, "1") && host_m3_is_default("asahi,t6031-dcp"),
+          "%s: dt_set_m3_defaults() sets chosen.asahi,t6031-gpu=1 and -dcp=1 by default", tag);
+    const char *xsw = chosen_str(dt, "asahi,t6031-dispext");
+    check(dispext ? xsw && !strcmp(xsw, dispext) : !xsw,
+          "%s: chosen.asahi,t6031-dispext is the owner's line (%s)", tag, xsw ? xsw : "absent");
+
+    bool cand[4];
+    int ncand = dcpext_candidates(dt, cand);
+    int used = dt_used(dt);
+    run(dt);
+    int grew = dt_used(dt) - used;
+    grew_max = grew > grew_max ? grew : grew_max;
+    check(grew < 64 * 1024, "%s: the tree grew by %d bytes, within kboot's 64 KiB for T6031", tag,
+          grew);
+
+    /* The I-GPU invariant: the GPU is handed over whatever the external pipes do */
+    check_gpu_published(dt);
+    check_identity(dt, T8122_ID_PASS, true);
+    check(gpu_reads == 6, "%s: exactly the 6 identity registers were read (%d)", tag, gpu_reads);
+    check_display_published(dt);
+    check_oslogs(dt, true);
+    expect_power_restored();
+
+    struct resv r[128];
+    int nr = collect_resv(dt, r, ARRAY_SIZE(r));
+    struct ext_state s;
+    ext_state(dt, &s, r, nr);
+    int ext_nomap = 0, ext = 0, gpu = 0, gpu_overlap = 0, ext_overlap = 0;
+    for (int i = 0; i < nr; i++) {
+        gpu += r[i].gpu;
+        if (!r[i].ext)
+            continue;
+        ext++;
+        ext_nomap += r[i].nomap;
+        for (int j = 0; j < nr; j++) {
+            if (j == i || !resv_overlap(&r[i], &r[j]))
+                continue;
+            if (r[j].gpu)
+                gpu_overlap++;
+            else
+                ext_overlap++;
+            printf("overlap: %s and %s\n", r[i].name, r[j].name);
+        }
+    }
+    check(gpu >= 4, "%s: the GPU/UAT reservations are there (%d)", tag, gpu);
+    check(!gpu_overlap && !ext_overlap,
+          "%s: no dcpext/dispext reservation overlaps a GPU/UAT one (%d) or any other (%d)", tag,
+          gpu_overlap, ext_overlap);
+    check(ext_nomap == ext, "%s: every dcpext/dispext reservation is no-map (%d of %d)", tag,
+          ext_nomap, ext);
+    check(!s.enabled, "%s: no dcpext node was enabled by the boot loader", tag);
+
+    bool armed = dispext && !strcmp(dispext, "1");
+    if (!armed) {
+        check(!s.markers && !s.darts && !ext,
+              "%s: no dcpext handoff without dispext=1 (markers %d, DARTs %d, reservations %d)",
+              tag, s.markers, s.darts, ext);
+        return;
+    }
+    int want_dart = 0;
+    for (int x = 0; x < 4; x++) {
+        bool dart_ok = cand[x] && o->dispext_on && o->dispext_dirty != x + 1;
+        want_dart += dart_ok;
+        check(s.marker[x] == cand[x], "%s: dcpext%d memory handoff %s", tag, x,
+              cand[x] ? "published" : "skipped (no disabled dcpext node)");
+        check(s.dart[x] == dart_ok, "%s: dispext%d display DART %s", tag, x,
+              dart_ok ? "published" : "refused, fail-soft");
+    }
+    if (dropped_path[0]) {
+        int node0 = fdt_path_offset(dt, dropped_path);
+        const char *st0 = node0 < 0 ? NULL : fdt_getprop(dt, node0, "status", NULL);
+        const void *m0 =
+            node0 < 0 ? NULL : fdt_getprop(dt, node0, "apple,t6030-dcpext-memory-ready", NULL);
+        check(node0 >= 0, "%s: dropped dcpext0 node still exists at %s", tag, dropped_path);
+        check(!m0, "%s: dropped dcpext0 (%s) has no memory handoff marker", tag, dropped_path);
+        check(st0 && !strcmp(st0, "disabled"),
+              "%s: dropped dcpext0 (%s) remains disabled (%s)", tag, dropped_path,
+              st0 ? st0 : "missing");
+    }
+    check(s.data_heap == 2 * s.markers && s.pt == 2 * s.darts,
+          "%s: %d dcpextN-{data,heap} and %d dispextN-pt{0,4} reservations (%d pipes, %d DARTs)",
+          tag, s.data_heap, s.pt, s.markers, s.darts);
+    printf("pipes: %s: %d of 4 dcpext memory handoffs, %d display DARTs, tree +%d bytes\n", tag,
+           s.markers, s.darts, grew);
+    if (want_pipes >= 0)
+        check(s.markers == want_pipes && s.darts == (o->dispext_on && !o->dispext_dirty ? want_pipes : s.darts),
+              "%s: T6031_EXPECT_PIPES=%d dcpext pipes handed off (%d)", tag, want_pipes,
+              s.markers);
+    (void)ncand;
+    (void)want_dart;
+}
+
+static int expect_pipes(void)
+{
+    const char *e = getenv("T6031_EXPECT_PIPES");
+    return e && *e ? atoi(e) : -1;
+}
+
+/*
+ * J514C and J516C, each with no, =0 and =1 asahi,t6031-dispext lines, the switches from the real
+ * dt_set_m3_defaults(): the GPU handoff, the panel handoff, the PMP values and the 64 KiB room
+ * hold in every cell; with =1 every disabled dcpextN of the tree gets its memory and display DART.
+ */
+static void sc_igpu_matrix(void *unused)
+{
+    static const char *const dispext[] = {NULL, "0", "1"};
+    (void)unused;
+    for (int b = 0; b < 2; b++)
+        for (int d = 0; d < 3; d++)
+            igpu_cell(b ? "J516C" : "J514C", b ? J516C_COMPAT : J514C_COMPAT,
+                      b ? sizeof(J516C_COMPAT) : sizeof(J514C_COMPAT), dispext[d],
+                      &(struct opts){.dispext_on = true}, expect_pipes());
+    printf("igpu-matrix: largest tree growth %d bytes\n", grew_max);
+}
+
+/* A refused display DART (stray entry, or every dispextN_fe gated) refuses only itself */
+static void sc_dispext_fail_soft(void *unused)
+{
+    (void)unused;
+    for (int b = 0; b < 2; b++) {
+        const char *name = b ? "J516C" : "J514C";
+        const char *compat = b ? J516C_COMPAT : J514C_COMPAT;
+        int len = b ? sizeof(J516C_COMPAT) : sizeof(J514C_COMPAT);
+        igpu_cell(name, compat, len, "1", &(struct opts){.dispext_on = true, .dispext_dirty = 1},
+                  -1);
+        igpu_cell(name, compat, len, "1", &(struct opts){.dispext_on = false}, -1);
+        igpu_cell(name, compat, len, "1",
+                  &(struct opts){.dispext_on = true, .gpu_fault = false, .display_off = false,
+                                 .dispext_dirty = 4},
+                  -1);
+    }
+}
+
+/* Removing /aliases/dcpext0 still hands off dcpext1..3 independently */
+static void sc_no_dcpext0(void *dt)
+{
+    bool orig_cand[4];
+    int orig_pipes = dcpext_candidates(dt, orig_cand);
+    int exp = expect_pipes();
+
+    if (exp > 0)
+        check(orig_pipes == exp && orig_cand[0],
+              "no-dcpext0: input tree has %d disabled dcpext candidates (expected %d, dcpext0=%d)",
+              orig_pipes, exp, orig_cand[0]);
+    if (!orig_cand[0]) {
+        printf("ok no-dcpext0 skipped (input tree has no disabled dcpext0 alias; %d candidates)\n",
+               orig_pipes);
+        return;
+    }
+    for (int b = 0; b < 2; b++)
+        igpu_cell(b ? "J516C" : "J514C", b ? J516C_COMPAT : J514C_COMPAT,
+                  b ? sizeof(J516C_COMPAT) : sizeof(J514C_COMPAT), "1",
+                  &(struct opts){.dispext_on = true, .drop_dcpext0 = true}, orig_pipes - 1);
+}
+
 static const struct {
     const char *name;
     void (*fn)(void *dt);
@@ -1250,6 +1574,9 @@ static const struct {
     {"no-facts", sc_no_facts},
     {"dt-mismatch", sc_dt_mismatch},
     {"small-dt", sc_small_dt},
+    {"igpu-matrix", sc_igpu_matrix},
+    {"dispext-fail-soft", sc_dispext_fail_soft},
+    {"no-dcpext0", sc_no_dcpext0},
 };
 
 int main(int argc, char **argv)

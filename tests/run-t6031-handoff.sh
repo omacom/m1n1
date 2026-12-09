@@ -57,6 +57,8 @@ pick() { # pick <first line regex> <last line regex>
     printf 'static void *dt;\n'
     pick '^static const char [*]excluded_pmp_props' '^};'
     pick '^static bool skip_pmp_prop[(]' '^}'
+    pick '^int kboot_fdt_path_exact[(]' '^}'
+    pick '^static u32 pmp_prop_size[(]' '^}'
     pick '^static int adt_get_u32_exact[(]' '^}'
     pick '^static int dt_fill_pmp_from_node[(]' '^}'
     pick '^static int dt_fill_pmp_from[(]' '^}'
@@ -67,8 +69,73 @@ pick() { # pick <first line regex> <last line regex>
     pick '^static int dt_set_pmp_t6031[(]' '^}'
     printf 'void host_pmp_t6031(void *d)\n{\n    dt = d;\n    dt_set_pmp_t6031();\n}\n'
 } > "$tmp/src/kboot_pmp_t6031_copy.c"
-for f in dt_fill_pmp_from_node dt_fill_pmp_from dt_fill_pmp dt_pass_pmp dt_set_pmp_t6031 pmp_values_t6031; do
+for f in kboot_fdt_path_exact pmp_prop_size dt_fill_pmp_from_node dt_fill_pmp_from dt_fill_pmp dt_pass_pmp dt_set_pmp_t6031 pmp_values_t6031; do
     grep -q "$f" "$tmp/src/kboot_pmp_t6031_copy.c" || {
+        echo "FAIL: $f not found in src/kboot.c"
+        exit 1
+    }
+done
+
+# kboot.c's M3 graphics defaults (dt_set_m3_defaults() and the /chosen table it edits), copied
+# out as they are: the I-GPU matrix boots J514C/J516C with the switches these defaults set, never
+# with an asahi,t6031-gpu=1 the test injected itself.
+{
+    printf '#include <stdbool.h>\n#include <stdlib.h>\n#include <string.h>\n#include "types.h"\n'
+    printf '#include "utils.h"\n#include "libfdt/libfdt.h"\n'
+    printf '#define MAX_CHOSEN_PARAMS 16\nstatic void *dt;\n'
+    printf 'static char *chosen_params[MAX_CHOSEN_PARAMS][2];\n'
+    printf 'static bool chosen_is_default[MAX_CHOSEN_PARAMS];\nstatic bool chosen_lost;\n'
+    printf 'int kboot_set_chosen(const char *name, const char *value);\n'
+    printf 'void kboot_delete_chosen(const char *name);\n'
+    pick '^int kboot_set_chosen[(]' '^}'
+    pick '^void kboot_delete_chosen[(]' '^}'
+    pick '^struct m3_default_board [{]' '^#define M3_DEFAULTS_SWITCH'
+    pick '^static const char [*]kboot_chosen_param[(]' '^}'
+    pick '^static void dt_drop_m3_defaults[(]' '^}'
+    pick '^static void dt_drop_m3_graphics[(]' '^}'
+    pick '^static int dt_set_m3_defaults[(]' '^}'
+    cat <<'HOSTEOF'
+/* A new boot: config lines (name, value pairs, NULL-terminated), the defaults, then /chosen */
+int host_m3_defaults(void *d, const char *const *config)
+{
+    dt = d;
+    chosen_lost = false;
+    for (int i = 0; i < MAX_CHOSEN_PARAMS; i++) {
+        free(chosen_params[i][0]);
+        free(chosen_params[i][1]);
+        chosen_params[i][0] = chosen_params[i][1] = NULL;
+        chosen_is_default[i] = false;
+    }
+    for (; config && config[0]; config += 2)
+        if (kboot_set_chosen(config[0], config[1]) < 0)
+            return -1;
+    if (dt_set_m3_defaults())
+        return -1;
+    int node = fdt_path_offset(dt, "/chosen");
+    if (node < 0)
+        return -1;
+    /* The same write as kboot.c's dt_set_chosen(): the value and its NUL */
+    for (int i = 0; i < MAX_CHOSEN_PARAMS && chosen_params[i][0]; i++)
+        if (fdt_setprop(dt, node, chosen_params[i][0], chosen_params[i][1],
+                        (int)strlen(chosen_params[i][1]) + 1))
+            return -1;
+    return 0;
+}
+
+/* 1 when dt_set_m3_defaults() supplied chosen.<name> on the last host_m3_defaults() */
+int host_m3_is_default(const char *name)
+{
+    for (int i = 0; i < MAX_CHOSEN_PARAMS && chosen_params[i][0]; i++)
+        if (!strcmp(chosen_params[i][0], name))
+            return chosen_is_default[i];
+    return 0;
+}
+HOSTEOF
+} > "$tmp/src/kboot_m3_defaults_copy.c"
+# Each one's definition, not the forward declarations or calls written above
+for f in kboot_set_chosen kboot_delete_chosen m3_default_boards kboot_chosen_param \
+    dt_drop_m3_defaults dt_drop_m3_graphics dt_set_m3_defaults; do
+    grep -Eq "^[a-z].*[ *]$f *[[(].*[^;]\$" "$tmp/src/kboot_m3_defaults_copy.c" || {
         echo "FAIL: $f not found in src/kboot.c"
         exit 1
     }
