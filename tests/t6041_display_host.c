@@ -63,7 +63,7 @@ enum fw_version firmware_os_components(void)
 
     if (os_firmware.version == V26_6_2)
         return V26_6_2;
-    if (os_firmware.iboot && !strncmp(os_firmware.iboot, train, sizeof(train) - 1))
+    if (os_firmware.iboot[0] && !strncmp(os_firmware.iboot, train, sizeof(train) - 1))
         return V26_6_2;
     return os_firmware.version;
 }
@@ -462,7 +462,7 @@ static u32 ttbr_of(u64 l1)
 #define SID_DISP   0
 #define SID_PIODMA 16
 #define MARKER     "apple,t6041-handoff"
-#define OPTIN      "asahi,t6041-dcp" /* the removed opt-in, for the stale-optin scenario */
+#define OPTIN      "aurora,t6041-dcp" /* the removed opt-in, for the stale-optin scenario */
 #define DCP_UUID   "8E5C2B1A-4F7D-3A6E-9B0C-1D2E3F405162"
 #define EXT0       0x3a2e00000ULL
 #define EXT1       0x602e00000ULL
@@ -1013,8 +1013,8 @@ static const struct scenario scenarios[] = {
     {"publish", PUBLISH, "a supported boot with no /chosen property publishes"},
     {"external", PUBLISH, "both external firmware memories come from the ADT"},
     {"external-refuse", PUBLISH, "one bad external ADT leaves its placeholders disabled"},
-    {"stale-optin", PUBLISH, "a left-over chosen.asahi,t6041-dcp=1 changes nothing"},
-    {"stale-optin-zero", PUBLISH, "a left-over chosen.asahi,t6041-dcp=0 does not disable it"},
+    {"stale-optin", PUBLISH, "a left-over chosen.aurora,t6041-dcp=1 changes nothing"},
+    {"stale-optin-zero", PUBLISH, "a left-over chosen.aurora,t6041-dcp=0 does not disable it"},
     {"repeat", PUBLISH, "a second call adds nothing"},
     {"oslog-in-memreserve", PUBLISH, "an __OS_LOG wholly inside a /memreserve/ is still described"},
     {"os-26-7-train", PUBLISH,

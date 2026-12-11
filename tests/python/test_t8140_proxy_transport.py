@@ -28,6 +28,7 @@ STUBS = """
 #include "usb_cdc_state.h"
 
 #define BIT(n) (1u << (n))
+#define USB_CDC_USB2_FULL_SPEED BIT(3)
 #define USB_IODEV_COUNT 4
 
 static u32 chip_id = T8140;
@@ -36,6 +37,7 @@ static struct usb_cdc_state cdc;
 static bool watchdog_armed;
 static bool carrier_owned;
 static bool usb_is_initialized;
+static bool usb_dwc3_usb2_full_speed;
 static bool debug;
 static bool watchdog_fails;
 static unsigned watchdog_calls;
@@ -43,6 +45,7 @@ static u64 now_ms = 10;
 
 static bool aura_debug_enabled(void) { return debug; }
 static bool usb_cdc_deferred_usb2(void) { return false; }
+static bool usb_cdc_t6040_usb2(void) { return false; }
 static u64 get_ticks(void) { return now_ms; }
 static u64 ticks_to_msecs(u64 ticks) { return ticks; }
 

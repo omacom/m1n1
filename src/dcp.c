@@ -147,6 +147,7 @@ static int dcp_hdmi_dptx_init(dcp_dev_t *dcp, const display_config_t *cfg)
             printf("dcp: failed to find dp2hdmi-gpio node '%s'\n", cfg->dp2hdmi_gpio);
             return -1;
         }
+        dcp->dp2hdmi = true;
         int hpd = adt_gpio_function_pin(adt, node, "function-hdmi_hpd", &dcp->hpd_pin);
         dcp->hpd_on_ap = hpd <= 0;
         if (hpd)
@@ -453,6 +454,9 @@ dcp_dev_t *dcp_init(const display_config_t *cfg)
         goto out_iovad;
     }
 
+    printf("dcp: starting RTKit on %s (CPU %s, status 0x%x)\n", cfg->dcp,
+           asc_cpu_running(dcp->asc) ? "started" : "stopped", asc_cpu_status(dcp->asc));
+
     /* Keep unqualified ASCWrap-v8 firmware from trapping startup in a wait. */
     bool booted =
         asc_is_v8(dcp->asc) ? rtkit_boot_timed(dcp->rtkit, 2000000) : rtkit_boot(dcp->rtkit);
@@ -568,6 +572,10 @@ int dcp_shutdown(dcp_dev_t *dcp, bool sleep)
         sleep = false;
     }
     /* dcp/dcp0 on desktop M2 and M2 Pro/Max devices do not wake from sleep */
+    if (sleep && dcp->dptx_ep && !strcmp(dcp_pmgr_dev, "DISP0_CPU0")) {
+        printf("dcp: using quiesce instead of sleep on primary desktop DCP (%s)\n", dcp_pmgr_dev);
+        sleep = false;
+    }
     /* An interface whose endpoint did not stop stays allocated and attached,
      * since its callbacks can still run while another endpoint is polled. */
     int ret = 0;
