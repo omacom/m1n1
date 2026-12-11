@@ -1,53 +1,40 @@
 # carry.toml on omacom/m1n1 integration/aurora-7.3 (aura history; field reference: see the kernel's carry.toml)
-# Syncs integration/aurora-7.3 to v1.0.0b18 (16648d690ed9) and matches the six
-# carries on carry/edgeB5-7.3 @ bddf45414bcf.
-# Retired since v1.0.0b17: aura#290 (superseded by aura#604, in b18),
-# aura#293 (merged as 42243c6b8faf, in b18), and aura#550 (merged as 1f77cab45647, in b18).
+# Syncs integration/aurora-7.3 from v1.0.0b18 (16648d690ed9) to frozen green
+# aurora-silicon/aura@main 4c41805ab782 (140 commits past v1.0.0b20, 335 past v1.0.0b18).
+# Reconciled from v1.0.0b18 (carry/edgeB5-7.3 @ bddf45414bcf):
+# - Retired merged: aurora-silicon/aura#648 (43d363c17120 / 66ee63cffea2) and
+#   aurora-silicon/aura#671 (233a233d563a / 2fc0ac9180e3), both verified ancestors of 4c41805ab782.
+# - Dropped closed broken: aurora-silicon/aura#291 (J615 silent-speaker regression).
+# - Converted closed stale aurora-silicon/aura#647 to ours ("t8140-raw-ctxr-range-ctl").
+# - Re-pinned open aurora-silicon/aura#292 to upstream PR head 571c68cdfeff (merge = true).
+# - Rewrote ours ("m3-max-gpu-defaults") for aurora-silicon/aura#708's aurora,* switches.
 package = "aura"
 series = "7.3"
 
 [upstream]
 repo = "https://github.com/aurora-silicon/aura.git"
 ref = "main"
-intake = "16648d690ed9738673a8fe064a9e188b83fe82bb"   # v1.0.0b18
+intake = "4c41805ab782fc23841e03d455661cdb030f1700"   # v1.0.0b20 + 140 (pkgver 1.0.0b20.r140.g4c41805a)
 
 [inputs]
 repo = "https://github.com/omacom/m1n1.git"
 tag_prefix = "aura-"   # PR numbers below are aurora-silicon/aura, not omacom/m1n1
 
 [[carry]]
-pr = "aurora-silicon/aura#647"
-commit = "6a55fe50da5f0803c4321014ef72f7f41c15a7d9"
-after = "16648d690ed9738673a8fe064a9e188b83fe82bb"
-why = "ctxr_exec: check ACC_CTXR_*_CTL_EL2 policy bits in ctxr_range() so T8140 raw Stage 1 boots are not falsely treated as confined (fixes omacom/omarchy-mac-installer#257)"
-
-[[carry]]
 pr = "aurora-silicon/aura#292"
-commit = "5e8f191931abdfc8e2ce38c5775314261a5bb347"
-after = "6a55fe50da5f0803c4321014ef72f7f41c15a7d9"
+commit = "571c68cdfeff61b56c57d4d9a5bcd0a909683016"
+merge = true
 why = "display/dptx: don't reject a DPTX connect reply over the unk field"
+note = "re-pinned to open upstream PR head 571c68cdfeff (15/15 CI green, merges main d25b81542a13); merges cleanly onto 4c41805ab782 with zero conflicts"
 
 [[carry]]
-pr = "aurora-silicon/aura#291"
-commit = "31a9f79ef045b127b0240708a984952fea518ff3"
-after = "5e8f191931abdfc8e2ce38c5775314261a5bb347"
-why = "kboot_audio: pass amp-tx-zd-config on only where the card's idle masks agree"
-
-[[carry]]
-pr = "aurora-silicon/aura#648"
-commit = "6703781202046bc9fdea1baf00d12f1ea7029bdf"
-after = "31a9f79ef045b127b0240708a984952fea518ff3"
-why = "kboot: give every T8122 board (including J504) the M3 graphics defaults (merged upstream post-b18; retires once intake contains it)"
+ours = "t8140-raw-ctxr-range-ctl"
+commit = "e22f31647c0138bf5647dadbbb7168a92753e314"
+why = "ctxr_exec: check ACC_CTXR_*_CTL_EL2 policy bits in ctxr_range() so T8140 raw Stage 1 boots are not falsely treated as confined (fixes omacom/omarchy-mac-installer#257)"
+upstream = "converted from closed-stale aurora-silicon/aura#647; re-submitted upstream as aurora-silicon/aura#797 (rebased onto 4c41805ab782 post-#660/#671 preserving MIT SPDX headers and carry/edgeB5-7.3's #647+#671 resolution)"
 
 [[carry]]
 ours = "m3-max-gpu-defaults"
-commit = "3f0fcc9d55cbd7f989d0ef8133382c1045f45012"
-after = "6703781202046bc9fdea1baf00d12f1ea7029bdf"
+commit = "c023d7b4f570f2506f4376f1540954fe12fac85b"
 why = "kboot: turn the GPU on by default on the J514C, J514M and J516M beside their display default, as m1n1-aurora had on 7.2 (omacom/m1n1#31, #32, #42)"
-upstream = "not upstream (aurora-silicon/aura#616); omacom-side graphics default until upstream qualifies J514C/J514M/J516M"
-
-[[carry]]
-pr = "aurora-silicon/aura#671"
-commit = "bddf45414bcf6b0245da67db8477ef111ad3df29"
-after = "3f0fcc9d55cbd7f989d0ef8133382c1045f45012"
-why = "kboot: withhold /chosen/aurora,s2r-mailbox (and record /chosen/aurora,s2r-unavailable) on raw boots of execute-window chips (ctxr_exec_expected() && !ctxr_exec_window()), keeping raw-Stage-1 MacBook Neos on s2idle instead of rebooting on deep sleep"
+upstream = "not upstream (aurora-silicon/aura#616); rewritten onto 4c41805ab782 for aurora-silicon/aura#708's aurora,t6031-gpu / aurora,t6034-gpu switches while preserving asahi,* transitional aliases"
