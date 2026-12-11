@@ -47,18 +47,19 @@ Repository links for these source revisions are
 * J514S native publication requires its matched DT's `apple,j514s-native-piodma`.
   The panel and each external-controller transaction are atomic. The optional
   native path is not exercised by a J516S boot using the legacy handoff.
-* T6031 GPU probing requires the exact chosen string `asahi,t6031-gpu=1`.
-  On J516C, `dt_set_m3_defaults()` sets it unless a config line set it, as it
-  already did on main. The J514C gets no GPU default: like the J516C's, its
-  power inputs are stand-ins. An owner's `asahi,t6031-gpu=1` turns it on. `chosen.asahi,t6031-gpu=0` keeps the handoff off. `chosen.asahi,m3-defaults=0`
+* T6031 GPU probing requires the exact chosen string `aurora,t6031-gpu=1`
+  (legacy alias `asahi,t6031-gpu=1`).
+  On J514C and J516C, `dt_set_m3_defaults()` sets it unless a config line set
+  it. Both boards use the same stand-in power inputs. Any other T6031 board gets
+  no GPU default; an owner's `aurora,t6031-gpu=1` turns it on. `chosen.aurora,t6031-gpu=0` (or legacy `chosen.asahi,t6031-gpu=0`) keeps the handoff off. `chosen.aurora,m3-defaults=0`
   prevents the default and keeps the owner's explicit lines as written, an
-  owner's `asahi,t6031-gpu=1` included. After a lost config line no T6031 line
+  owner's `aurora,t6031-gpu=1` included. After a lost config line no T6031 line
   is passed on, the owner's `=1` included. No manual enable line is needed on
-  the J516C. This
+  the J514C or J516C. This
   does not qualify stand-in power data or widen the kernel's board gate.
 * The T6031 display handoff requires the exact chosen string
-  `asahi,t6031-dcp=1`. On J514C and J516C, `dt_set_m3_defaults()` sets it unless a
-  config line set it, beside the J516C's GPU default, with the same `=0`,
+  `aurora,t6031-dcp=1` (legacy alias `asahi,t6031-dcp=1`). On J514C and J516C, `dt_set_m3_defaults()` sets it unless a
+  config line set it, beside the GPU default, with the same `=0`,
   `m3-defaults=0` and lost-line rules. Each switch stands alone: `t6031-gpu=0`
   keeps the GPU off and still gets the display default, and `t6031-dcp=0` the
   other way round. No manual enable line is needed. Whether the kernel takes the
@@ -74,8 +75,9 @@ Repository links for these source revisions are
   when the ADT's PMP interrupts and `dart-pmp` reg are where the kernel puts
   them, and the GPU identity probe reads the ADT's `/arm-io/sgx` window, which
   the device tree's `gpu` reg must match. `dt_set_m3_defaults()` sets
-  `asahi,t6034-dcp=1` only; the GPU stays off unless the owner writes
-  `chosen.asahi,t6034-gpu=1`.
+  `aurora,t6034-dcp=1` and `aurora,t6034-gpu=1` (with legacy `asahi,t6034-*`
+  aliases), each on its own, with the same `=0`, `m3-defaults=0` and lost-line
+  rules as the T6031 switches.
 * The T8122 external marker is u32 equal to 1, published last after reservations
   and firmware version. Suppliers and routes stay disabled for the kernel gate.
   The known external-display kernel contract requires firmware-compat 14,7,0.
