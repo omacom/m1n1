@@ -177,17 +177,17 @@ int main(void)
        stand-ins): the J514C, J514M, J516M, the J433 iMac and boards no table names. The SoC is
        the tree's root compatible. A T6030 board outside the Pro list, a board without its SoC,
        M1/M2: untouched */
-    RESET(J514C); assert(!run()); expect_only(max, 1); assert(entries() == 1);
-    RESET(J514M); assert(!run()); expect_only(max14, 1); assert(entries() == 1);
-    RESET(J516M); assert(!run()); expect_only(max14, 1); assert(entries() == 1);
+    RESET(J514C); assert(!run()); expect_only(max, 2); assert(entries() == 2);
+    RESET(J514M); assert(!run()); expect_only(max14, 2); assert(entries() == 2);
+    RESET(J516M); assert(!run()); expect_only(max14, 2); assert(entries() == 2);
     RESET(J433); assert(!run()); expect_only(air, 4); assert(entries() == 4);
     RESET("apple,j999\0apple,t8122\0apple,arm-platform"); assert(!run()); expect_only(air, 4);
     RESET("apple,j516s\0apple,t8122\0apple,arm-platform"); assert(!run()); expect_only(air, 4);
     RESET("apple,j999\0apple,t6031\0apple,arm-platform"); assert(!run()); expect_only(max, 1);
     RESET("apple,j516m\0apple,t6031\0apple,arm-platform"); assert(!run()); expect_only(max, 1);
     RESET("apple,j516s\0apple,t6031\0apple,arm-platform"); assert(!run()); expect_only(max, 1);
-    RESET("apple,j516c\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 1);
-    RESET("apple,j999\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 1);
+    RESET("apple,j516c\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 2);
+    RESET("apple,j999\0apple,t6034\0apple,arm-platform"); assert(!run()); expect_only(max14, 2);
     UNTOUCHED("apple,j504\0apple,arm-platform");
     UNTOUCHED("apple,j504\0apple,t6030\0apple,arm-platform");
     UNTOUCHED("apple,j516m\0apple,arm-platform");
@@ -380,7 +380,7 @@ int main(void)
     TREE(J516C); assert(!run());
     expect_only(max, 2); assert(entries() == 2);
     TREE(J514C); assert(!run());
-    expect_only(max, 1); assert(entries() == 1);
+    expect_only(max, 2); assert(entries() == 2);
 
     /* an owner's later value for a defaulted switch is theirs and survives */
     RESET("apple,j613\0apple,t8122\0apple,arm-platform");
@@ -410,9 +410,9 @@ int main(void)
     TREE(J613); assert(!run());
     expect_only(air, 4); assert(entries() == 6 && defaults() == 4);
     TREE(J514C); assert(!run());
-    expect_only(max, 1); assert(entries() == 3 && defaults() == 1);
+    expect_only(max, 2); assert(entries() == 4 && defaults() == 2);
     TREE(J516M); assert(!run());
-    expect_only(max14, 1); assert(entries() == 3 && defaults() == 1);
+    expect_only(max14, 2); assert(entries() == 4 && defaults() == 2);
     TREE(J516C); assert(!run());
     expect_only(max, 2); assert(entries() == 4 && defaults() == 2);
     assert(kboot_set_chosen("aurora,t6031-gpu", "0") >= 0);   /* the owner takes the GPU over */
@@ -589,7 +589,7 @@ int main(void)
     chosen_lost = true;
     TREE(J516C); assert(!run());
     assert(!present("aurora,t6031-gpu") && !present("aurora,t6031-dcp") && entries() == 0);
-    /* other boards keep their lines: the rule is only for the five with defaults */
+    /* J514C and J516M are also in the default-dropping boards */
     RESET(J514C);
     assert(kboot_set_chosen("aurora,t6031-gpu", "1") >= 0);
     assert(kboot_set_chosen("aurora,t6031-dcp", "1") >= 0);
@@ -597,10 +597,16 @@ int main(void)
     assert(!run());
     assert(!present("aurora,t6031-gpu") && !present("aurora,t6031-dcp") && entries() == 0);
     RESET(J516M);
-    assert(kboot_set_chosen("aurora,t6031-gpu", "1") >= 0);
+    assert(kboot_set_chosen("aurora,t6034-gpu", "1") >= 0);
     chosen_lost = true;
     assert(!run());
-    assert(armed("aurora,t6031-gpu") && entries() == 1);
+    assert(!present("aurora,t6034-gpu") && entries() == 0);
+    /* a board outside the lists keeps its lines */
+    RESET("apple,j999\0apple,t6030\0apple,arm-platform");
+    assert(kboot_set_chosen("aurora,t6030-gpu", "1") >= 0);
+    chosen_lost = true;
+    assert(!run());
+    assert(armed("aurora,t6030-gpu") && entries() == 1);
     RESET("apple,j293\0apple,t8103\0apple,arm-platform");
     assert(kboot_set_chosen("aurora,t8122-gpu", "1") >= 0);   /* a line no M1 reads: kept as is */
     chosen_lost = true;
@@ -634,7 +640,7 @@ def test_the_j516c_defaults_are_the_switches_the_t6031_entries_read():
     handoff = (ROOT / "src/kboot_display_handoff.c").read_text()
     boards = between(kboot, "static const char *const m3_max_boards[]", "NULL};")
     assert '"apple,j516c"' in boards
-    assert '"apple,j514c"' not in boards
+    assert '"apple,j514c"' in boards
     assert "#ifdef" not in boards
     # display fallback until the loaded image selects the ADT handoff
     assert "m3_max_j514c_boards" not in kboot
@@ -680,43 +686,34 @@ def test_j514c_normal_build_keeps_exact_board_soc_and_owner_optout(tmp_path):
     source = harness().split('int main(void)', 1)[0]
     main = r'''
 int main(void) {
-    RESET(J514C); assert(!run()); expect_only(max, 1);
-    assert(image_checks == 1);
+    RESET(J514C); assert(!run()); expect_only(max, N(max)); assert(defaults() == 2);
     adt_handoff = true;
     TREE(J514C); assert(!run()); expect_only(max, N(max)); assert(defaults() == 2);
     adt_handoff = false;
-    TREE(J514C); assert(!run()); expect_only(max, 1);  /* no stale GPU default */
-    assert(image_checks == 3);
-    adt_handoff = true;
-    chip_id = 0;
-    RESET(J514C); assert(!run()); expect_only(max, 1);
-    chip_id = T6031;
+    TREE(J514C); assert(!run()); expect_only(max, N(max));
     RESET("apple,unknown\0apple,t6031"); assert(!run()); expect_only(max, 1);
     RESET(J514C); assert(!kboot_set_chosen("aurora,t6031-gpu", "bad"));
-    assert(!run()); assert(!armed("aurora,t6031-gpu"));
+    assert(!run()); assert(!armed("aurora,t6031-gpu") && armed("aurora,t6031-dcp"));
     RESET(J516C); assert(!run()); expect_only(max, N(max));
-    RESET(J514M); assert(!run()); expect_only(max14, 1);
-    RESET(J516M); assert(!run()); expect_only(max14, 1);
+    RESET(J514M); assert(!run()); expect_only(max14, N(max14));
+    RESET(J516M); assert(!run()); expect_only(max14, N(max14));
     RESET("apple,j514c\0apple,t6034\0apple,arm-platform");    /* the tree's SoC decides */
-    assert(!run()); expect_only(max14, 1);
+    assert(!run()); expect_only(max14, N(max14));
     RESET(J514C); assert(!kboot_set_chosen("aurora,t6031-gpu", "0"));
-    assert(!run()); assert(armed("aurora,t6031-dcp"));
-    assert(!armed("aurora,t6031-gpu"));
+    assert(!run()); assert(armed("aurora,t6031-dcp") && !armed("aurora,t6031-gpu"));
     RESET(J514C); assert(!kboot_set_chosen("aurora,t6031-dcp", "0"));
     assert(!run()); assert(present("aurora,t6031-dcp"));
-    assert(!armed("aurora,t6031-dcp")); assert(!present("aurora,t6031-gpu"));
-    assert(entries() == 1 && defaults() == 0);
-    RESET(J514C); assert(!kboot_set_chosen("aurora,t6031-gpu", "1"));   /* the owner opts in */
+    assert(!armed("aurora,t6031-dcp") && armed("aurora,t6031-gpu"));
+    assert(entries() == 2 && defaults() == 1);
+    RESET(J514C); assert(!kboot_set_chosen("aurora,t6031-gpu", "1"));
     assert(!run()); assert(armed("aurora,t6031-gpu") && armed("aurora,t6031-dcp"));
     assert(entries() == 2 && defaults() == 1 && !chosen_is_default[slot("aurora,t6031-gpu")]);
     RESET(J514C); assert(!kboot_set_chosen("aurora,m3-defaults", "0"));
-    assert(!run()); assert(!present("aurora,t6031-gpu"));
-    assert(!present("aurora,t6031-dcp"));
+    assert(!run()); assert(!present("aurora,t6031-gpu") && !present("aurora,t6031-dcp"));
     RESET(J514C); chosen_lost = true; assert(!run()); expect_none();
-    assert(image_checks == 3);  /* no preflight on other boards, overrides or loss */
     RESET(J514C); fill(MAX_CHOSEN_PARAMS - 1);
     assert(!run()); expect_none(); assert(entries() == MAX_CHOSEN_PARAMS - 1);
-    RESET(J514C); calloc_fail_in = 2;  /* allocation of the second default fails */
+    RESET(J514C); calloc_fail_in = 1;  /* allocation of the second default fails */
     assert(!run()); expect_none(); assert(entries() == 0);
     return 0;
 }
@@ -730,15 +727,15 @@ def test_j514m_j516m_normal_build_and_independent_owner_optouts(tmp_path):
     source = harness().split('int main(void)', 1)[0]
     main = r'''
 int main(void) {
-    RESET(J514M); assert(!run()); expect_only(max14, 1);
-    RESET(J516M); assert(!run()); expect_only(max14, 1);
+    RESET(J514M); assert(!run()); expect_only(max14, N(max14));
+    RESET(J516M); assert(!run()); expect_only(max14, N(max14));
     RESET("apple,j514m\0apple,t6031\0apple,arm-platform");    /* the tree's SoC decides */
     assert(!run()); expect_only(max, 1);
     RESET(J514M); assert(!kboot_set_chosen("aurora,t6034-gpu", "0"));
     assert(!run()); assert(armed("aurora,t6034-dcp") && !armed("aurora,t6034-gpu"));
     RESET(J514M); assert(!kboot_set_chosen("aurora,t6034-dcp", "0"));
-    assert(!run()); assert(!armed("aurora,t6034-dcp") && !present("aurora,t6034-gpu"));
-    RESET(J514M); assert(!kboot_set_chosen("aurora,t6034-gpu", "1"));   /* the owner opts in */
+    assert(!run()); assert(!armed("aurora,t6034-dcp") && armed("aurora,t6034-gpu"));
+    RESET(J514M); assert(!kboot_set_chosen("aurora,t6034-gpu", "1"));
     assert(!run()); assert(armed("aurora,t6034-dcp") && armed("aurora,t6034-gpu"));
     assert(defaults() == 1 && !chosen_is_default[slot("aurora,t6034-gpu")]);
     RESET(J514M); assert(!kboot_set_chosen("aurora,m3-defaults", "0"));
@@ -747,7 +744,7 @@ int main(void) {
     RESET(J516M); assert(!kboot_set_chosen("aurora,t6034-gpu", "0"));
     assert(!run()); assert(armed("aurora,t6034-dcp") && !armed("aurora,t6034-gpu"));
     RESET(J516M); assert(!kboot_set_chosen("aurora,t6034-dcp", "0"));
-    assert(!run()); assert(!armed("aurora,t6034-dcp") && !present("aurora,t6034-gpu"));
+    assert(!run()); assert(!armed("aurora,t6034-dcp") && armed("aurora,t6034-gpu"));
     RESET(J516M); assert(!kboot_set_chosen("aurora,m3-defaults", "0"));
     assert(!run()); assert(!present("aurora,t6034-gpu") && !present("aurora,t6034-dcp"));
     RESET(J516M); assert(!kboot_set_chosen("aurora,t6034-dcpext", "1"));
