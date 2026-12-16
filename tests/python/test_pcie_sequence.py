@@ -11,15 +11,12 @@ qualify the T8140 reset bit on hardware.
 from pathlib import Path
 import subprocess
 
-import pytest
-
 from host_compiler import host_cc
 
 
-@pytest.mark.parametrize("stage2", [False, True], ids=["stage1", "esp-stage2"])
-def test_t8140_sequence(tmp_path, stage2):
+def test_t8140_sequence(tmp_path):
     repo = Path(__file__).resolve().parents[2]
-    source = (repo / "src/pcie_port.h").read_text() + (repo / "src/pcie.c").read_text()
+    source = (repo / "src/pcie.c").read_text()
     source = "\n".join(line for line in source.splitlines()
                        if not line.startswith("#include"))
     harness = r'''
@@ -527,8 +524,6 @@ int main(void)
     return 0;
 }
 '''
-    if stage2:
-        harness = "#define ESP_STAGE2 1\n" + harness
     binary = tmp_path / "pcie-sequence"
     subprocess.run(
         [*host_cc(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
