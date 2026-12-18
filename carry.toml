@@ -1,19 +1,14 @@
 # carry.toml on omacom/m1n1 integration/aurora-7.3 (aura history; field reference: see the kernel's carry.toml)
-# Syncs integration/aurora-7.3 from 4c41805ab782 (v1.0.0b20 + 140) to frozen green
-# aurora-silicon/aura@main 8785b07e4bf4 (v1.0.0b21 + 69, pkgver 1.0.0b21.r69.g8785b07e).
-# Reconciled from carry/edgeB6-7.3 (aura-1.0.0b20.r140-1 @ 28a8bc299116):
-# - Retired merged: ours t8140-raw-ctxr-range-ctl (e22f31647c01 / aurora-silicon/aura#797,
-#   merged via 00d9adc701fa, verified non-reverted ancestor of 8785b07e4bf4).
-# - Kept open: aurora-silicon/aura#292 (571c68cdfeff, merge = true; clean merge onto 8785b07e4bf4).
-# - Rebased ours ("m3-max-gpu-defaults") cleanly onto 8785b07e4bf4 preserving aurora,*
-#   switches and legacy asahi,* aliases.
+# Syncs integration/aurora-7.3 from 8785b07e4bf4 (v1.0.0b21 + 69) to frozen Aurora Stage 2
+# aurora-silicon/aura tag v1.0.0b21.3 (a50b4a4c0409, pkgver 1.0.0b21.3; Stage 1 pinned separately
+# to v1.0.0b21 @ 4dbe902be7f3 in omarchy-pkgs/pkgbuilds/aura/PKGBUILD).
 package = "aura"
 series = "7.3"
 
 [upstream]
 repo = "https://github.com/aurora-silicon/aura.git"
-ref = "main"
-intake = "8785b07e4bf4006236c2392639b9da5def4893b2"   # v1.0.0b21 + 69 (pkgver 1.0.0b21.r69.g8785b07e)
+ref = "release/v1.0.0b21.x"
+intake = "a50b4a4c0409af57336935e3d7b46594c9d276a1"   # v1.0.0b21.3 (pkgver 1.0.0b21.3)
 
 [inputs]
 repo = "https://github.com/omacom/m1n1.git"
@@ -24,10 +19,10 @@ pr = "aurora-silicon/aura#292"
 commit = "571c68cdfeff61b56c57d4d9a5bcd0a909683016"
 merge = true
 why = "display/dptx: don't reject a DPTX connect reply over the unk field"
-note = "open upstream PR head 571c68cdfeff (carry-input/aura-292-571c68cdfeff); merges cleanly onto 8785b07e4bf4 with zero conflicts"
+note = "open upstream PR head 571c68cdfeff (carry-input/aura-292-571c68cdfeff); merges cleanly onto a50b4a4c0409 with zero conflicts"
 
 [[carry]]
 ours = "m3-max-gpu-defaults"
-commit = "1d57cf37b6813530acff71f9cc2a39d6cf0bca32"
-why = "kboot: turn the GPU on by default on the J514C, J514M and J516M beside their display default, as m1n1-aurora had on 7.2 (omacom/m1n1#31, #32, #42)"
-upstream = "not upstream (aurora-silicon/aura#616); rebased onto 8785b07e4bf4 from c023d7b4f570 keeping aurora,t6031-gpu / aurora,t6034-gpu switches and asahi,* legacy aliases"
+commit = "e1b975b8dbe07b907d04234630a441f0aa44f17b"
+why = "kboot: turn the GPU on by default on the J514C (14.x + 27.2), J514M, and J516M beside their display default, as m1n1-aurora had on 7.2 (omacom/m1n1#31, #32, #42)"
+upstream = "not upstream (aurora-silicon/aura#616); rebased onto v1.0.0b21.3 (a50b4a4c0409) from 1d57cf37b681 keeping #853 t6031_gpu_uses_adt() fallback for non-listed T6031 boards and legacy asahi,* aliases (carry-input/ours-e1b975b8dbe0)"

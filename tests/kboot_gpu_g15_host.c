@@ -2572,9 +2572,23 @@ static void check_t6031_27_reserved_all(void)
     }
 }
 
+/* The comparison runner also builds this fixture against trees without the preflight. */
+#ifdef G15_CHECK_ADT_DEFAULT
+static void check_t6031_preflight(bool expected)
+{
+    assert(t6031_gpu_uses_adt() == expected);
+    assert(pmgr_enables == 0);
+    assert(fdt_path_offset(dtbuf, "/chosen/" T6031_GPU_IMAGE) == -FDT_ERR_NOTFOUND);
+    assert(fdt_path_offset(dtbuf, "/chosen/" T6031_GPU_IDENTITY) == -FDT_ERR_NOTFOUND);
+}
+#else
+#define check_t6031_preflight(expected) ((void)0)
+#endif
+
 static void t6031_27_handoff(void)
 {
     prepare_t6031_27(t6031_27_b000);
+    check_t6031_preflight(true);
     t31_run();
     check_t6031_27_handoff();
     assert(log_has("identified image g15c 27.2 b000"));
@@ -2584,6 +2598,7 @@ static void t6031_27_handoff(void)
 static void t6031_27_handoff_a000(void)
 {
     prepare_t6031_27(t6031_27_a000);
+    check_t6031_preflight(true);
     t31_run();
     check_t6031_27_handoff();
     assert(log_has("identified image g15c 27.2 a000"));
@@ -2593,6 +2608,7 @@ static void t6031_27_handoff_a000(void)
 static void t6031_27_unknown_image(void)
 {
     prepare_t6031_27(t6030_27_b000);
+    check_t6031_preflight(false);
     t31_run();
     check_t6031_27_refused();
     assert(!strcmp(t31_image_str("firmware-family"), "unknown"));
@@ -2604,6 +2620,7 @@ static void t6031_27_header_uuid(void)
 {
     prepare_t6031_27(t6031_27_b000);
     t31_set_header(t6031_27_a000);
+    check_t6031_preflight(false);
     t31_run();
     check_t6031_27_refused();
     assert(!strcmp(t31_image_str("family-check"), "the header's UUID is not the ADT's"));
@@ -2614,6 +2631,7 @@ static void t6031_27_header_text_size(void)
     prepare_t6031_27(t6031_27_b000);
     fw_hdr[13] = 0x5c000;
     fw_hdr[11] = 0x5b000;
+    check_t6031_preflight(false);
     t31_run();
     check_t6031_27_refused();
     assert(!strcmp(t31_image_str("family-check"), "the header's text size is not the ADT's"));
@@ -2623,6 +2641,7 @@ static void t6031_27_header_branch(void)
 {
     prepare_t6031_27(t6031_27_b000);
     fw_hdr[0] = 0xd503201f; /* not a branch */
+    check_t6031_preflight(false);
     t31_run();
     check_t6031_27_refused();
     assert(log_has("no 27.2 header at 0x100009f0200: other words (d503201f 64697575 00000005)"));
@@ -2635,6 +2654,7 @@ static void t6031_27_header_carveout(void)
     prepare_t6031_27(t6031_27_b000);
     mcc_carveouts[0].base = T31_TEXT;
     mcc_carveouts[0].size = 0x4000;
+    check_t6031_preflight(false);
     t31_run();
     check_t6031_27_refused();
     assert(!strcmp(t31_image_str("family-check"), "no readable image-info header"));
@@ -2825,6 +2845,7 @@ static void t6031_14_image(void)
     t31_set_segments(2);
     static const char names[] = "__TEXT;__DATA";
     hset("/arm-io/gfx-asc", "segment-names", names, sizeof(names));
+    check_t6031_preflight(false);
     t31_run();
     check_t6031_27_refused();
     assert(!strcmp(t31_image_str("firmware-family"), "14.8.3"));
@@ -3414,11 +3435,117 @@ static void g13c_27_identity(void)
     assert(!g13c_target.pmp_label && g13c_target.zero_data_flag_3seg && g13c_target.sram_optional);
 }
 
-static void g13x_27_t6002_refused(void)
+static void g13d_27_identity(void)
 {
-    prepare_g13x(T6002, "apple,agx-t6002", g13x_uuids[1]);
-    assert(!firmware_gfx_version(T6002));
+    for (size_t i = 0; i < ARRAY_SIZE(g13x_uuids); i++) {
+        prepare_g13x(T6002, "apple,agx-t6002", g13x_uuids[i]);
+        const struct fw_version_info *ver = firmware_gfx_version(T6002);
+        assert(ver && ver->version == V27_2);
+    }
+    assert(!g13d_target.pmp_label && g13d_target.zero_data_flag_3seg && g13d_target.sram_optional);
+}
+
+static void g13d_27_handoff(void)
+{
+    prepare_27_start();
+    const char *nub = "/arm-io/gfx-asc/iop-gfx-nub0";
+    hnode("/arm-io/gfx-asc/iop-gfx-nub")->path = nub;
+    hset("/arm-io/sgx", "compatible", "gpu,t6000", sizeof("gpu,t6000"));
+    hdel("/arm-io/sgx", "perf-states-sram");
+    u64 ro = T27_DATA + T27_DATA_SIZE;
+    struct adt_segment_ranges segs[3] = {
+        {T27_TEXT, FW_VA, T27_TEXT, T27_TEXT_SIZE, 1},
+        {T27_DATA, FW_VA + T27_TEXT_SIZE, T27_DATA, T27_DATA_SIZE, 0},
+        {ro, FW_VA + T27_TEXT_SIZE + T27_DATA_SIZE, ro, T27_RO_SIZE, 0},
+    };
+    hset("/arm-io/gfx-asc", "segment-ranges", segs, sizeof(segs));
+    hset(nub, "segment-ranges", segs, sizeof(segs));
+    int gpu = fdt_path_offset(dtbuf, "gpu");
+    CHK(fdt_setprop_string(dtbuf, gpu, "compatible", "apple,agx-t6002"));
+
+    /* Missing coredump-copy-buffer must refuse without modifying the DT. */
+    static u8 before[sizeof(dtbuf)];
+    hdel(nub, "coredump-copy-buffer");
+    memcpy(before, dtbuf, sizeof(dtbuf));
     assert(dt_set_gpu_g14g_handoff(dtbuf, &fw_versions[V27_2]) < 0);
+    assert(!memcmp(before, dtbuf, sizeof(dtbuf)));
+
+    const u32 copy_bytes = 3 * SZ_16K;
+    hset_u32(nub, "coredump-copy-buffer", copy_bytes);
+    CHK(dt_set_gpu_g14g_handoff(dtbuf, &fw_versions[V27_2]));
+    assert(!strcmp(status_of(dtbuf, "gpu"), "okay"));
+    assert(!strcmp(status_of(dtbuf, "/soc/mbox@292408000"), "okay"));
+    assert(gpu_u32("apple,coredump-copy-buffer") == copy_bytes);
+    int len;
+    const fdt32_t *v = gpu_prop("apple,firmware-compat", &len);
+    assert(v && len == 12 && fdt32_ld(v) == 27 && fdt32_ld(v + 1) == 2 && !fdt32_ld(v + 2));
+    assert(fdt_path_offset(dtbuf, "/chosen/aurora-gpu-resources/sgx") < 0);
+    assert(!pmgr_enables && !mmio_reads && !unguarded_faults);
+}
+
+static const char *const g14d_uuids[] = {
+    "5AA73472-544A-385C-B001-B3646635DBD6",
+    "120B9BD3-E792-31A2-A308-CB83A79A523C",
+};
+
+static void g14d_27_identity(void)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(g14d_uuids); i++) {
+        static const struct fixture f = {T6022, "apple,agx-t6022", NULL, 1, 1, 65536};
+        prepare(&f);
+        os_firmware = fw_versions[V27_2];
+        memset(fw_hdr, 0, sizeof(fw_hdr));
+        const char *nub = "/arm-io/gfx-asc/iop-gfx-nub0";
+        hnode("/arm-io/gfx-asc/iop-gfx-nub")->path = nub;
+        hset(nub, "uuid", g14d_uuids[i], strlen(g14d_uuids[i]) + 1);
+        hset("/arm-io/sgx", "compatible", "gpu,t6022", sizeof("gpu,t6022"));
+        assert(firmware_gfx_version(T6022) == &fw_versions[V27_2]);
+    }
+}
+
+static void g14d_27_pmp_domain(void)
+{
+    check_g14x_pmp_domain(&g14d_target);
+}
+
+static void g14d_27_handoff(void)
+{
+    prepare_27_start();
+    const char *nub = "/arm-io/gfx-asc/iop-gfx-nub0";
+    hnode("/arm-io/gfx-asc/iop-gfx-nub")->path = nub;
+    hset("/arm-io/sgx", "compatible", "gpu,t6022", sizeof("gpu,t6022"));
+    int entry = fdt_add_subnode(dtbuf, fdt_path_offset(dtbuf, "/soc"), "report@a");
+    CHK(entry);
+    CHK(fdt_setprop_string(dtbuf, entry, "label", "pmp-gfx"));
+    CHK(fdt_setprop_u32(dtbuf, entry, "power-domains", T27_PS_PHANDLE));
+    int gpu = fdt_path_offset(dtbuf, "gpu");
+    CHK(fdt_setprop_string(dtbuf, gpu, "compatible", "apple,agx-t6021"));
+
+    /* Mismatched DT compatible and missing coredump-copy-buffer must leave the DT intact. */
+    static u8 before[sizeof(dtbuf)];
+    memcpy(before, dtbuf, sizeof(dtbuf));
+    assert(dt_set_gpu_g14g_handoff(dtbuf, &fw_versions[V27_2]) < 0);
+    assert(!memcmp(before, dtbuf, sizeof(dtbuf)));
+    CHK(fdt_setprop_string(dtbuf, gpu, "compatible", "apple,agx-t6022"));
+    hdel(nub, "coredump-copy-buffer");
+    memcpy(before, dtbuf, sizeof(dtbuf));
+    assert(dt_set_gpu_g14g_handoff(dtbuf, &fw_versions[V27_2]) < 0);
+    assert(!memcmp(before, dtbuf, sizeof(dtbuf)));
+
+    const u32 copy_bytes = 3 * SZ_16K;
+    hset_u32(nub, "coredump-copy-buffer", copy_bytes);
+    CHK(dt_set_gpu_g14g_handoff(dtbuf, &fw_versions[V27_2]));
+    assert(!strcmp(status_of(dtbuf, "gpu"), "okay"));
+    assert(!strcmp(status_of(dtbuf, "/soc/mbox@292408000"), "okay"));
+    assert(gpu_u32("apple,coredump-copy-buffer") == copy_bytes);
+    int len;
+    const fdt32_t *v = gpu_prop("apple,firmware-compat", &len);
+    assert(v && len == 12 && fdt32_ld(v) == 27 && fdt32_ld(v + 1) == 2 && !fdt32_ld(v + 2));
+    assert(gpu26_phandle_node(dtbuf, &g14d_target, "power-domains") ==
+           fdt_path_offset(dtbuf, "/soc/report@a"));
+    assert(prop_len(dtbuf, "/soc/report@a", "apple,no-auto-pm") == 0);
+    assert(prop_len(dtbuf, "/soc/report@a", "apple,sleep-retained") == 0);
+    assert(!pmgr_enables && !mmio_reads && !unguarded_faults);
 }
 #endif
 
@@ -4469,7 +4596,11 @@ static const struct {
 #if !defined(CHAINLOADING) || defined(ESP_STAGE2)
     {"g13s-27-identity", g13s_27_identity},
     {"g13c-27-identity", g13c_27_identity},
-    {"g13x-27-t6002-refused", g13x_27_t6002_refused},
+    {"g13d-27-identity", g13d_27_identity},
+    {"g13d-27-handoff", g13d_27_handoff},
+    {"g14d-27-identity", g14d_27_identity},
+    {"g14d-27-pmp-domain", g14d_27_pmp_domain},
+    {"g14d-27-handoff", g14d_27_handoff},
 #endif
 #endif
     {"t6030-dry", t6030_dry},
