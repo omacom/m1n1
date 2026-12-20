@@ -26,3 +26,18 @@ ours = "m3-max-gpu-defaults"
 commit = "e1b975b8dbe07b907d04234630a441f0aa44f17b"
 why = "kboot: turn the GPU on by default on the J514C (14.x + 27.2), J514M, and J516M beside their display default, as m1n1-aurora had on 7.2 (omacom/m1n1#31, #32, #42)"
 upstream = "not upstream (aurora-silicon/aura#616); rebased onto v1.0.0b21.3 (a50b4a4c0409) from 1d57cf37b681 keeping #853 t6031_gpu_uses_adt() fallback for non-listed T6031 boards and legacy asahi,* aliases (carry-input/ours-e1b975b8dbe0)"
+
+[[carry]]
+pr = "aurora-silicon/aura#944"
+commit = "d2f83a3edd796459e643e221b46ba7cc47d1fc73"
+commits = ["d2f83a3edd796459e643e221b46ba7cc47d1fc73"]
+why = "M6 (T8152) Stage 2 SEP boot handoff: recognize iop-sep,ascwrap-v8 mailbox nodes in asc_init() so dt_prepare_t8152() does not hang"
+note = "merged on aurora-silicon/aura main (and backported to release/v1.0.0b23.x via #946); not on release/v1.0.0b21.x; cherry-picks cleanly onto v1.0.0b21.3 + carries (carry-input/aura-944-d2f83a3edd79)"
+
+[[carry]]
+pr = "aurora-silicon/aura#945"
+commit = "cfc015bcc83ef776622d81a94504454c41a9cf66"
+commits = ["cfc015bcc83ef776622d81a94504454c41a9cf66"]
+deps = ["aurora-silicon/aura#944"]
+why = "Keep the #944 ASCWrap-v8 SEP host test building cleanly under Clang (-Wno-unused-function)"
+note = "merged on aurora-silicon/aura main; cherry-picks cleanly on top of #944 (carry-input/aura-945-cfc015bcc83e)"
