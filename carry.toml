@@ -41,3 +41,10 @@ commits = ["cfc015bcc83ef776622d81a94504454c41a9cf66"]
 deps = ["aurora-silicon/aura#944"]
 why = "Keep the #944 ASCWrap-v8 SEP host test building cleanly under Clang (-Wno-unused-function)"
 note = "merged on aurora-silicon/aura main; cherry-picks cleanly on top of #944 (carry-input/aura-945-cfc015bcc83e)"
+
+[[carry]]
+pr = "aurora-silicon/aura#819"
+commit = "3eeceab8b3681aa1fb6894931460f61c4a0308f0"
+commits = ["3eeceab8b3681aa1fb6894931460f61c4a0308f0"]
+why = "M3 Max (T6031) deep sleep: export the five apcie,t6031 GP PCIe ADT tunable tables to apple,t6031-pcie so linux-aurora sleep-t6031 no longer refuses deep sleep with GP PCIe tunables/windows incomplete"
+note = "merged on aurora-silicon/aura main (first released in v1.0.0b22); not on release/v1.0.0b21.x; cherry-picks cleanly onto v1.0.0b21.3 + carries (carry-input/aura-819-3eeceab8b368)"
