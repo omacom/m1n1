@@ -148,6 +148,29 @@ static const struct gpu26_target t6031_target = {
     .calibrate = dt_gpu_t6031_27_check,
 };
 
+/* The M3 Max with six memory channels: the same GPU, mailbox and firmware */
+static const struct gpu26_target t6034_target = {
+    .tag = "T6034",
+    .sgx_compat = "gpu,t6034",
+    .gpu_compat = "apple,agx-t6034",
+    .nub_path = "/arm-io/gfx-asc/iop-gfx-nub0",
+    .fw_va = T8122_GPU_FW_VA,
+    .mbox_compat = "apple,t6031-agx-asc-mailbox",
+    .handoff_version = "apple,g16-handoff-version",
+    .calibrate = dt_gpu_t6031_27_check,
+};
+
+/* The M3 Ultra has no handoff here: this only names its GPU to keep its memory out of Linux */
+static const struct gpu26_target t6032_target = {
+    .tag = "T6032",
+    .sgx_compat = "gpu,t6032",
+    .gpu_compat = "apple,agx-t6032",
+    .nub_path = "/arm-io/gfx-asc/iop-gfx-nub0",
+    .fw_va = T8122_GPU_FW_VA,
+    .mbox_compat = "apple,t6031-agx-asc-mailbox",
+    .handoff_version = "apple,g16-handoff-version",
+};
+
 struct t8122_gpu_fw {
     const struct gpu26_target *t;
     u64 base[T8122_GPU_REGIONS], size[T8122_GPU_REGIONS];
@@ -510,9 +533,28 @@ static int gpu26_phandle_node(void *dt, const struct gpu26_target *t, const char
 /*
  * T6020 (M2 Pro) GPU firmware 27.2 waits for the GPU clusters, which the PMP grants only while the
  * soc-device GFX_ is requested. The DT keeps the GPU on ps_gfx, all that firmware 13.5 needs: put
- * the GPU on the PMP report entry of GFX_, which sits on the GPU's own domain, before that domain
- * is marked. A DT without the entry comes from a kernel that cannot start this firmware.
+ * the GPU on the PMP report entry of GFX_, which sits on the GPU's own PMGR domain, while marking
+ * the underlying PMGR domain itself. A DT without the entry comes from a kernel that cannot start
+ * this firmware.
  */
+static int gpu26_pmgr_domain(void *dt, const struct gpu26_target *t)
+{
+    int domain = gpu26_phandle_node(dt, t, "power-domains");
+    if (domain < 0 || !t->pmp_label)
+        return domain;
+
+    int len = 0;
+    const char *label = fdt_getprop(dt, domain, "label", &len);
+    if (!label || len != (int)strlen(t->pmp_label) + 1 || memcmp(label, t->pmp_label, len))
+        return domain;
+
+    const fdt32_t *parent = fdt_getprop(dt, domain, "power-domains", &len);
+    if (!parent || len != sizeof(*parent))
+        return -1;
+    int pmgr = fdt_node_offset_by_phandle(dt, fdt32_ld(parent));
+    return (pmgr < 0 || pmgr == domain) ? -1 : pmgr;
+}
+
 static int gpu26_pmp_domain(void *dt, const struct gpu26_target *t)
 {
     if (!t->pmp_label)
@@ -571,7 +613,7 @@ static int gpu26_enable(void *dt, void *arg)
         (fdt_node_check_compatible(dt, mailbox, t->mbox_compat) &&
          (!t->mbox_fallback || fdt_node_check_compatible(dt, mailbox, t->mbox_fallback))))
         bail("FDT: GPU: %s 27.2: GPU mailbox is not an AGX ASC mailbox\n", t->tag);
-    if (gpu26_phandle_node(dt, t, "power-domains") < 0)
+    if (gpu26_pmgr_domain(dt, t) < 0)
         bail("FDT: GPU: %s 27.2: GPU node has no single power domain\n", t->tag);
 
     u32 values[ARRAY_SIZE(gpu26_values)];
@@ -610,7 +652,7 @@ static int gpu26_enable(void *dt, void *arg)
     if (mailbox < 0 || fdt_setprop_string(dt, mailbox, "status", "okay"))
         bail("FDT: GPU: %s 27.2: cannot enable the GPU mailbox\n", t->tag);
     /* Firmware idles GFX itself. Do not let pmgr auto-gate it under the firmware. */
-    int domain = gpu26_phandle_node(dt, t, "power-domains");
+    int domain = gpu26_pmgr_domain(dt, t);
     if (domain < 0 || fdt_setprop_empty(dt, domain, "apple,no-auto-pm"))
         bail("FDT: GPU: %s 27.2: cannot mark the GPU power domain apple,no-auto-pm\n", t->tag);
     int gpu = gpu26_node(dt, t);
@@ -942,27 +984,40 @@ int dt_set_gpu_t6030_27(void *dt, const struct fw_version_info *image)
 }
 
 /*
- * T6031 on a known 27.2 image: the T6030 publication. Nothing is enabled or powered unless all of
- * it succeeds, and no failure stops the boot: the GPU node then stays disabled and, as on T6030
- * and T8122, the preloaded firmware and UAT pages the ADT describes stay out of System RAM.
+ * An M3 Max or M3 Ultra without its GPU on 27.2: the node stays disabled, and the preloaded
+ * firmware and UAT pages the ADT describes stay out of System RAM. It never stops the boot.
+ */
+AURA_XTEXT int dt_keep_gpu_off_g15c_27(void *dt)
+{
+    const struct gpu26_target *t = chip_id == T6034   ? &t6034_target
+                                   : chip_id == T6032 ? &t6032_target
+                                                      : &t6031_target;
+
+    printf("FDT: GPU: %s 27.2 handoff not published, GPU left disabled; reserving the GPU "
+           "firmware memory only\n",
+           t->tag);
+    if (t8122_fdt_transaction(dt, gpu26_disable, (void *)t))
+        printf("FDT: GPU: %s cannot mark the GPU node disabled\n", t->tag);
+    if (gpu26_reserve_all(dt, t))
+        printf("FDT: GPU: %s could not reserve all of the GPU firmware memory\n", t->tag);
+    return 0;
+}
+
+/*
+ * The M3 Max (T6031, T6034) on a known 27.2 image: the T6030 publication. Nothing is enabled or
+ * powered unless all of it succeeds, and no failure stops the boot (dt_keep_gpu_off_g15c_27()).
  */
 AURA_XTEXT int dt_set_gpu_t6031_27(void *dt, const struct fw_version_info *image)
 {
+    const struct gpu26_target *t = chip_id == T6034 ? &t6034_target : &t6031_target;
     struct t6030_handoff h = {.image = image};
 
-    if (image && image->version == V27_2 && !gpu26_read_adt(&t6031_target, &h.fw) &&
-        h.fw.segments == 3 && !t8122_fdt_transaction(dt, t6030_gpu_publish_27, &h)) {
-        printf("FDT: GPU: T6031 firmware %s handoff published, GPU enabled\n", image->string);
+    if (image && image->version == V27_2 && !gpu26_read_adt(t, &h.fw) && h.fw.segments == 3 &&
+        !t8122_fdt_transaction(dt, t6030_gpu_publish_27, &h)) {
+        printf("FDT: GPU: %s firmware %s handoff published, GPU enabled\n", t->tag, image->string);
         return 0;
     }
-
-    printf("FDT: GPU: T6031 27.2 handoff not published, GPU left disabled; reserving the GPU "
-           "firmware memory only\n");
-    if (t8122_fdt_transaction(dt, gpu26_disable, (void *)&t6031_target))
-        printf("FDT: GPU: T6031 cannot mark the GPU node disabled\n");
-    if (gpu26_reserve_all(dt, &t6031_target))
-        printf("FDT: GPU: T6031 could not reserve all of the GPU firmware memory\n");
-    return 0;
+    return dt_keep_gpu_off_g15c_27(dt);
 }
 
 /*
@@ -1089,7 +1144,7 @@ static int g14g_gpu_publish(void *dt, void *arg)
      * The firmware keeps running through suspend-to-idle, so pmgr must retain the GPU domain
      * across system sleep instead of gating it under the live ASC.
      */
-    int domain = gpu26_phandle_node(dt, h->fw.t, "power-domains");
+    int domain = gpu26_pmgr_domain(dt, h->fw.t);
     if (domain < 0 || fdt_setprop_empty(dt, domain, "apple,sleep-retained"))
         bail("FDT: GPU: %s cannot mark the GPU power domain apple,sleep-retained\n", tag);
 
