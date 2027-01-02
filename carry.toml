@@ -35,3 +35,10 @@ commit = "6d215fd8e370a8230d8bdb2784e768d97cf9ae0d"
 commits = ["6d215fd8e370a8230d8bdb2784e768d97cf9ae0d"]
 why = "J614s (14-inch M4 Pro): hand off the camera ISP on 27.2 installation stubs and publish apple,firmware-compat"
 note = "open upstream PR head 6d215fd8e370 (carry-input/aura-967-6d215fd8e370); cherry-picks cleanly onto v1.0.0b23.3 + #292 + m3-max-gpu-defaults"
+
+[[carry]]
+pr = "aurora-silicon/aura#1145"
+commit = "bb20b6d11b5073965ed26e940c63d9f7d0eb97f8"
+commits = ["4d2d93b1f544e6800e0a1e19449f9cefc7bc4867", "b16c3440802583de1d0779ae7688da41d647d0e2", "8b7c886615fac285260eb3be02ab6d2e4ea7aadc", "bb20b6d11b5073965ed26e940c63d9f7d0eb97f8"]
+why = "14-core M3 Max (J514M, J516M) on 27.2: hand off the external display processors as on the T6031 (reserve each dcpext's firmware and mark it apple,t6031-dcpext-firmware-ready), so a kernel whose display gate admits the T6034 can drive an external display over HDMI or USB-C; chosen.aurora,t6034-dcpext=0 turns it off"
+note = "open upstream PR head 9fb1bb68764d (artazol); its four commits, the first with context-only changes for v1.0.0b23.3 and the omacom carries (the m3-defaults comment in src/kboot.c and a stub in tests/python/test_t8122_dcpext_ready.py); the inputs sit on m3-max-gpu-defaults (2202c72d0e72, whose m3-defaults comment the first one touches) and need it before them; drops at the intake that brings it in"
