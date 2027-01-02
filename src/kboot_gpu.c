@@ -2205,7 +2205,7 @@ static const struct g15_soc g15_soc_t8122_standin = {
 
 /*
  * T6031 (M3 Max, G15C), J514C/J516C only, requires chosen.aurora,t6031-gpu=1. Defaults supply
- * it for the older setup on the J516C only. An explicit config line always wins.
+ * it on the J516C only; an explicit config line always wins.
  * This is the J613 14.x setup with T6031 values, with these differences.
  * - The identity, topology and core masks come from the bounded powered identity read that runs
  *   first (t6031_gpu_probe()), which puts the GPU power closure back exactly as iBoot left it. The
@@ -2335,7 +2335,8 @@ static int g15_probed_hw(void *dt, int gpu, const struct g15_soc *soc, u32 *core
 int dt_gpu_t6031_27_check(void *dt)
 {
     int gpu = fdt_path_offset(dt, "gpu");
-    return gpu < 0 ? -1 : g15_probed_check(dt, gpu, &g15_soc_t6031);
+    return gpu < 0 ? -1
+                   : g15_probed_check(dt, gpu, chip_id == T6034 ? &g15_soc_t6034 : &g15_soc_t6031);
 }
 
 /*
@@ -2952,11 +2953,55 @@ static AURA_XTEXT void t6031_gpu_probe(void *dt)
            g15_g15c_id.core_mask[2]);
 }
 
+/* aura handed this Mac's internal display to the kernel (kboot_display_handoff.c) */
+static bool g15c_display_handed_over(void *dt)
+{
+    int dcp = fdt_path_offset(dt, "dcp"), len;
+    const fdt32_t *marker = dcp < 0 ? NULL : fdt_getprop(dt, dcp, "apple,t6031-handoff", &len);
+    return marker && len == 4 && fdt32_ld(marker) == 1;
+}
+
+/*
+ * Whether an M3 Max gets its GPU. A config line decides, and so does the J516C's default
+ * (dt_set_m3_defaults()). Without either, only a known 27.2 image gets it, which the kernel
+ * starts from this Mac's own ADT with no stand-in power values, and only beside a display that
+ * was handed over. A lost config line may have been a =0, so then there is no GPU.
+ */
+static bool g15c_gpu_wanted(void *dt, const char *name)
+{
+    int chosen = fdt_path_offset(dt, "/chosen");
+
+    if (kboot_config_lost() || chosen < 0)
+        return false;
+    if (fdt_getprop(dt, chosen, name, NULL))
+        return g15_optin(dt, name);
+    if (fdt_getprop(dt, chosen, "aurora,m3-defaults", NULL) && !g15_optin(dt, "aurora,m3-defaults"))
+        return false;
+    if (!g15c_display_handed_over(dt))
+        return false;
+    const struct fw_version_info *image = dt_t6031_gpu_image_named(NULL, NULL);
+    return image && image->version == V27_2;
+}
+
+/* macOS 26 or later. A version not in the table reads 0 and counts as later. */
+static bool g15c_new_firmware(void)
+{
+    return !os_firmware.num[0] || os_firmware.num[0] >= 26;
+}
+
+/* The GPU stays off: from macOS 26 on, its firmware is loaded where the kernel would use the RAM */
+static int g15c_gpu_off(void *dt)
+{
+    g15_disable(dt);
+    return g15c_new_firmware() ? dt_keep_gpu_off_g15c_27(dt) : 0;
+}
+
 /*
  * T6031 (J514C/J516C): the firmware image facts, the bounded powered identity read, then the GPU
- * setup (which itself touches no GPU hardware). Each part is fail-soft; all three
- * require chosen.aurora,t6031-gpu=1. The J516C gets this default even for the older setup.
- * The J514C gets it only for the ADT handoff (dt_set_gpu_t6031_27, no stand-ins).
+ * setup (which itself touches no GPU hardware). Each part is fail-soft, and all three need
+ * g15c_gpu_wanted(). The setup uses unmeasured power stand-ins, so on 14.x it is the J516C's
+ * default and otherwise the owner's choice. A known 27.2 image gets the 27.2 handoff instead
+ * (dt_set_gpu_t6031_27(): no stand-ins).
  */
 static int dt_set_gpu_t6031(void *dt)
 {
@@ -2964,18 +3009,22 @@ static int dt_set_gpu_t6031(void *dt)
     g15_g15c_id = (struct t8122_powered_identity){.result = T8122_ID_NOT_RUN};
     if (!t6031_board(dt)) {
         printf("FDT: GPU: T6031: not a J514C/J516C device tree, nothing done\n");
-        return 0;
+        return g15c_gpu_off(dt);
     }
-    if (!g15_optin(dt, g15_soc_t6031.optin)) {
-        g15_disable(dt);
-        printf("FDT: GPU: T6031: requires chosen.%s=1: no identity read, no GPU handoff\n",
+    if (!g15c_gpu_wanted(dt, g15_soc_t6031.optin)) {
+        printf("FDT: GPU: T6031: chosen.%s is not 1, or without it no known 27.2 image beside a "
+               "display that was handed over: no identity read, no GPU handoff\n",
                g15_soc_t6031.optin);
-        return 0;
+        return g15c_gpu_off(dt);
     }
     g15_g15c_fw = dt_t6031_gpu_image(dt);
+    bool image_27 = g15_g15c_fw && g15_g15c_fw->version == V27_2;
+    /* An image of a later macOS that is not known here has no setup: do not power the GPU */
+    if (!image_27 && g15c_new_firmware())
+        return g15c_gpu_off(dt);
     t6031_gpu_probe(dt);
     /* The kernel starts a 27.2 image from the ADT: none of the 14.x setup applies. */
-    if (g15_g15c_fw && g15_g15c_fw->version == V27_2)
+    if (image_27)
         return dt_set_gpu_t6031_27(dt, g15_g15c_fw);
     return dt_set_gpu_g15(dt, &g15_soc_t6031);
 }
@@ -3003,8 +3052,7 @@ static int dt_measure_gpu_t6034(void *dt)
     if (gpu < 0 || fdt_node_check_compatible(dt, gpu, "apple,agx-t6034"))
         return 0;
     /*
-     * The caller, dt_set_gpu_t6034(), has already required chosen.aurora,t6034-gpu=1 (g15_optin();
-     * after a lost config line dt_set_m3_defaults() has dropped every aurora,t6034- line).
+     * The caller, dt_set_gpu_t6034(), has already asked g15c_gpu_wanted().
      * The probe reads the GPU at the ADT's own /arm-io/sgx window (no other chip's base), and
      * only when the device tree's gpu "sgx" reg is that same window, before anything is powered.
      */
@@ -3045,18 +3093,25 @@ static int dt_measure_gpu_t6034(void *dt)
     return 0;
 }
 
-/* Any T6034 tree (no board list) and the owner's choice, then the measured G15C handoff. */
+/*
+ * Any T6034 tree (no board list): as on T6031, a known 27.2 image gets the 27.2 handoff by default,
+ * and the 14.x setup with its stand-in power values stays the owner's choice.
+ */
 static int dt_set_gpu_t6034(void *dt)
 {
     g15_g15c_fw = NULL;
     g15_g15c_id = (struct t8122_powered_identity){.result = T8122_ID_NOT_RUN};
     if (!t6034_tree(dt))
         return 0;
-    if (!g15_optin(dt, g15_soc_t6034.optin)) {
-        g15_disable(dt);
-        return 0;
-    }
+    if (!g15c_gpu_wanted(dt, g15_soc_t6034.optin))
+        return g15c_gpu_off(dt);
+    const struct fw_version_info *image = dt_t6031_gpu_image_named(NULL, NULL);
+    bool image_27 = image && image->version == V27_2;
+    if (!image_27 && g15c_new_firmware())
+        return g15c_gpu_off(dt);
     dt_measure_gpu_t6034(dt);
+    if (image_27)
+        return dt_set_gpu_t6031_27(dt, g15_g15c_fw);
     return dt_set_gpu_g15(dt, &g15_soc_t6034);
 }
 
@@ -3325,7 +3380,8 @@ static int dt_set_gpu_t8122(void *dt)
 
     printf("FDT: GPU: T8122 UAT and firmware reservations supplied from ADT; "
            "GPU and ASC remain disabled\n");
-    int ret = t8122_read_powered_identity(dt, gpu);
+    /* The reservations above move every node after /reserved-memory: find the GPU again. */
+    int ret = t8122_read_powered_identity(dt, fdt_path_offset(dt, gpu_path));
     if (ret)
         return ret;
     t8122_admit_image_metadata(dt, &image);
@@ -5592,7 +5648,7 @@ int dt_set_gpu(void *dt)
                    "OS firmware %s exists yet; add its identity to gfx_fw_images and a T6032 GPU "
                    "setup, then opt in\n",
                    os_firmware.string);
-            return 0;
+            return g15c_gpu_off(dt);
         case T8122: {
             int dcp = fdt_path_offset(dt, "dcp"), len;
             const fdt32_t *profile =
@@ -5747,13 +5803,13 @@ int dt_set_gpu(void *dt)
         {
             fdt32_t volts[MAX_CLUSTERS];
 
-            for (u32 j = 0; j < perf_state_table_count; j++) {
-                volts[j] = cpu_to_fdt32(perf_states[i + j * perf_state_count].volt * 1000);
-            }
-
             if (i >= perf_state_count)
                 gpu_fail("FDT: GPU: Expected %d operating points, but found more\n",
                          perf_state_count);
+
+            for (u32 j = 0; j < perf_state_table_count; j++) {
+                volts[j] = cpu_to_fdt32(perf_states[i + j * perf_state_count].volt * 1000);
+            }
 
             if (fdt_setprop_inplace(dt, opp, "opp-microvolt", &volts,
                                     sizeof(u32) * perf_state_table_count))
